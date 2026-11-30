@@ -46,7 +46,7 @@ export function makeFighterState(fighterId, x, facing) {
     strainIdleT: 0, // frames since the last blocked hit (strain decay grace)
     meter: 0, // OVERDRIVE meter 0..100: at 100 the SUPER is armed
     // Match statistics, all printed on the result card.
-    stats: { damageDealt: 0, biggestHitN: 0, longestFlightM: 0, longestLaunchM: 0, blocks: 0, hits: 0, bestCombo: 0, bestComboDamage: 0, bigLaunches: 0, throws: 0, supers: 0, guardBreaks: 0, counters: 0 },
+    stats: { damageDealt: 0, biggestHitN: 0, longestFlightM: 0, longestLaunchM: 0, blocks: 0, hits: 0, bestCombo: 0, bestComboDamage: 0, bigLaunches: 0, throws: 0, supers: 0, guardBreaks: 0, counters: 0, whiffPunishes: 0 },
   };
 }
 
@@ -269,6 +269,17 @@ export function applyHit(match, attacker, victim, move, opts = {}) {
   gainMeter(attacker, meterFromDealing(effDamage));
   gainMeter(victim, meterFromTaking(effDamage));
   if (move.key === 'THROW') attacker.stats.throws += 1;
+  // Whiff punish: this blow caught the victim inside the recovery
+  // of a strike that never connected — their swing missed, this one
+  // did not. Read off the victim's live attack state at the moment
+  // the blow lands, so the count is the engine's own: the victim is
+  // still attacking, past their active frames, and their attack
+  // never hit anything.
+  if (victim.state === 'attack' && victim.attack && !victim.attackHasHit) {
+    const vm = victim.attack;
+    const vElapsed = vm.startup + vm.active + vm.recovery - victim.stateT;
+    if (vElapsed >= vm.startup + vm.active) attacker.stats.whiffPunishes += 1;
+  }
   if (move.super) {
     attacker.stats.supers += 1;
     match.superFlash = { t: SUPER_FLASH_FRAMES, name: attacker.def.name, moveName: move.name };

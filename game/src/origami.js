@@ -97,7 +97,7 @@ const LIGHT_DIR = [-0.5, -0.866];
  * are built of many small planes, never a few big ones.
  */
 function facet(ctx, pts, fill) {
-  if (pts.length < 3 || typeof fill !== 'string' || fill.startsWith('rgba') || polyArea(pts) < 2100) {
+  if (pts.length < 3 || typeof fill !== 'string' || fill.startsWith('rgba') || polyArea(pts) < 1400) {
     facetFlat(ctx, pts, fill, 0.20);
     return;
   }
@@ -116,15 +116,15 @@ function facet(ctx, pts, fill) {
     const tx = (a[0] + b[0] + cx) / 3;
     const ty = (a[1] + b[1] + cy) / 3;
     const d = ((tx - cx) * LIGHT_DIR[0] + (ty - cy) * LIGHT_DIR[1]) / maxD;
-    const jitter = (hashPt(Math.round(tx * 3), Math.round(ty * 3)) - 0.5) * 0.05;
-    const t = d * 0.13 + jitter;
+    const jitter = (hashPt(Math.round(tx * 3), Math.round(ty * 3)) - 0.5) * 0.09;
+    const t = d * 0.18 + jitter;
     const sub = t >= 0
-      ? mix(fill, '#f7ead0', Math.min(0.3, t))
-      : mix(fill, '#0a0612', Math.min(0.3, -t));
+      ? mix(fill, '#f7ead0', Math.min(0.38, t))
+      : mix(fill, '#0a0612', Math.min(0.38, -t));
     facetFlat(ctx, [a, b, [cx, cy]], sub, 0.13);
   }
   // The sheet's own outline, restated over the fan's rim.
-  ctx.strokeStyle = 'rgba(30,18,8,0.20)';
+  ctx.strokeStyle = 'rgba(30,18,8,0.24)';
   ctx.lineWidth = 1.1;
   ctx.beginPath();
   ctx.moveTo(pts[0][0], pts[0][1]);
@@ -310,9 +310,10 @@ function beastRhino(ctx, C, P, t) {
   facet(ctx, [[58, -140], [88, -180], [102, -186], [92, -116], [64, -118]], C.dark);
   foldLeg(ctx, -50, -104, -42 + stride, 0, 38, C.base, C.dark, C);
   foldLeg(ctx, 52, -104, 44 - stride, 0, 38, C.base, C.dark, C);
-  // Head: a wedge with one great horn; it drops as the strike lands.
+  // Head: a wedge with one great horn; it drops as the strike lands,
+  // and drops further behind a held guard — the wall ducks its crown.
   const hx = 92 + P.ext * 40;
-  const hy = -182 + P.ext * 24 + (P.guard ? 6 : 0);
+  const hy = -182 + P.ext * 24 + (P.guard ? 14 : 0);
   facet(ctx, [[hx - 58, hy - 44], [hx + 16, hy - 40], [hx + 4, hy - 4], [hx - 42, hy + 2]], C.hi);
   facet(ctx, [[hx - 58, hy - 44], [hx - 42, hy + 2], [hx - 60, hy + 2]], C.mid);
   facet(ctx, [[hx - 42, hy + 2], [hx + 4, hy - 4], [hx + 44, hy - 8], [hx + 28, hy + 34], [hx - 34, hy + 40]], C.base);
@@ -483,9 +484,11 @@ function beastDragon(ctx, C, P, t) {
   facet(ctx, [[34, -206], [38, -238], [56, -202]], C.gold);
   foldLeg(ctx, -48, -102, -40 + stride, 0, 27, C.base, C.dark, C);
   foldLeg(ctx, 48, -102, 40 - stride, 0, 27, C.base, C.dark, C);
-  // Head: a long crested wedge; the whole neck lunges for the strike.
+  // Head: a long crested wedge; the whole neck lunges for the strike,
+  // dropping low as it extends — a striking dragon leads with its
+  // chin, not its crown.
   const hx = 88 + P.ext * 54;
-  const hy = -196 + P.ext * 20;
+  const hy = -196 + P.ext * 34;
   facet(ctx, [[hx - 66, hy - 20], [hx - 30, hy - 34], [hx - 22, hy + 6], [hx - 58, hy + 14]], C.dark);
   facet(ctx, [[hx - 34, hy - 28], [hx + 16, hy - 30], [hx + 10, hy - 6], [hx - 22, hy - 4]], C.hi);
   facet(ctx, [[hx - 22, hy - 4], [hx + 10, hy - 6], [hx + 58, hy - 8], [hx + 38, hy + 18], [hx - 14, hy + 22], [hx - 36, hy + 2]], C.base);

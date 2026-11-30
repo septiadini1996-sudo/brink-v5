@@ -24,7 +24,7 @@ import {
 
 /** The six arenas: one bridge, six lights. Pure backdrop data. */
 export const ARENAS = [
-  { id: 'day', name: 'DAY — OPEN SKY', sky: ['#9a855c', '#d6c398'], far: '#7d6c42', deck: '#8a6f4d', post: '#4c3a26', warm: true },
+  { id: 'day', name: 'DAY — OPEN SKY', sky: ['#6e5f3a', '#b8a068'], far: '#7d6c42', deck: '#7d6240', post: '#4c3a26', warm: true },
   { id: 'dusk', name: 'DUSK — EMBER LIGHT', sky: ['#8a5a68', '#d9a05f'], far: '#5e4453', deck: '#7d5f42', post: '#42301f' },
   { id: 'night', name: 'NIGHT — LANTERN DARK', sky: ['#131c33', '#2c3a58'], far: '#1c2946', deck: '#5d4a33', post: '#2e2115' },
   { id: 'forge', name: 'FORGE — SMITHY GLOW', sky: ['#4a2620', '#a34a28'], far: '#38201c', deck: '#6e5138', post: '#33241a' },
@@ -52,22 +52,48 @@ function drawWarmRoom(ctx, arena) {
   wall.addColorStop(1, arena.sky[1]);
   ctx.fillStyle = wall;
   ctx.fillRect(0, 0, FIELD.width, FIELD.groundY);
-  // Diagonal light beams falling across the wall.
-  ctx.fillStyle = 'rgba(255,246,214,0.13)';
+  // Diagonal light beams falling across the wall, with shadow bands
+  // between them — the mood of the room is the alternation: lit
+  // shafts, then the olive dark the light does not reach.
+  ctx.fillStyle = 'rgba(255,246,214,0.15)';
   ctx.beginPath();
   ctx.moveTo(180, 0); ctx.lineTo(430, 0); ctx.lineTo(240, FIELD.groundY); ctx.lineTo(-60, FIELD.groundY);
   ctx.closePath(); ctx.fill();
   ctx.beginPath();
   ctx.moveTo(760, 0); ctx.lineTo(940, 0); ctx.lineTo(820, FIELD.groundY); ctx.lineTo(560, FIELD.groundY);
   ctx.closePath(); ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(1080, 0); ctx.lineTo(1210, 0); ctx.lineTo(1120, FIELD.groundY); ctx.lineTo(950, FIELD.groundY);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = 'rgba(46,36,15,0.20)';
+  ctx.beginPath();
+  ctx.moveTo(430, 0); ctx.lineTo(620, 0); ctx.lineTo(430, FIELD.groundY); ctx.lineTo(240, FIELD.groundY);
+  ctx.closePath(); ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(0, 0); ctx.lineTo(180, 0); ctx.lineTo(-60, FIELD.groundY); ctx.lineTo(-160, FIELD.groundY);
+  ctx.closePath(); ctx.fill();
   // The floor: warm boards below the deck line, with a soft seam.
   const floor = ctx.createLinearGradient(0, FIELD.groundY, 0, FIELD.height);
-  floor.addColorStop(0, '#a5854f');
-  floor.addColorStop(1, '#7c6136');
+  floor.addColorStop(0, '#8a6c3e');
+  floor.addColorStop(1, '#5d4827');
   ctx.fillStyle = floor;
   ctx.fillRect(0, FIELD.groundY, FIELD.width, FIELD.height - FIELD.groundY);
   ctx.fillStyle = 'rgba(60,42,16,0.35)';
   ctx.fillRect(0, FIELD.groundY, FIELD.width, 3);
+  // The vignette: the room's edges fall away into olive shadow, and
+  // a soft shade hangs from the top — the light pools mid-frame,
+  // where the fighters stand.
+  const vig = ctx.createRadialGradient(640, 310, 300, 640, 310, 980);
+  vig.addColorStop(0, 'rgba(24,19,8,0)');
+  vig.addColorStop(0.62, 'rgba(24,19,8,0)');
+  vig.addColorStop(1, 'rgba(24,19,8,0.48)');
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, FIELD.width, FIELD.height);
+  const topShade = ctx.createLinearGradient(0, 0, 0, 190);
+  topShade.addColorStop(0, 'rgba(24,19,8,0.34)');
+  topShade.addColorStop(1, 'rgba(24,19,8,0)');
+  ctx.fillStyle = topShade;
+  ctx.fillRect(0, 0, FIELD.width, 190);
 }
 
 /** The arena behind everything: sky, far shore, water, the deck, posts. */
@@ -536,13 +562,13 @@ export function drawTrainingRoom(ctx, app, t) {
   if (match.phase === 'intro') {
     giantText(ctx, match.phaseT > 45 ? 'ROUND 1' : 'FIGHT!', 640, 440, 72, CREAM);
   } else if (match.guardFlash) {
-    giantText(ctx, 'GUARD BREAK!', 640, 416, 76, '#ffb35c');
+    giantText(ctx, 'GUARD BREAK!', 640, 368, 76, '#ffb35c');
   } else if (match.blockFlash) {
-    giantText(ctx, 'BLOCKED!', 640, 408, 74, CREAM, '#46639c');
+    giantText(ctx, 'BLOCKED!', 640, 360, 74, CREAM, '#46639c');
     const chip = dummy.def.rule && dummy.def.rule.id === 'bedrock' ? 0 : CHIP_DAMAGE;
-    text(ctx, `${match.blockFlash.forceN} N ABSORBED · CHIP +${chip}% — NO LAUNCH`, 640, 446, 22, CREAM, 'center', 800);
+    text(ctx, `${match.blockFlash.forceN} N ABSORBED · CHIP +${chip}% — NO LAUNCH`, 640, 398, 22, CREAM, 'center', 800);
   } else if (match.superFlash) {
-    giantText(ctx, 'OVERDRIVE!', 640, 416, 76, '#ffdf6b');
+    giantText(ctx, 'OVERDRIVE!', 640, 368, 76, '#ffdf6b');
   }
   // Flying numbers, as the HUD draws them.
   for (const fl of match.floaters) {
@@ -700,20 +726,34 @@ function selectPanel(ctx, x, def, tag, tint, locked, facing = 1) {
   ctx.fillRect(-54, -14, 108, 27);
   textH(ctx, 'READY', 0, 0, 17, PALETTE.gold, 'center', 900);
   ctx.restore();
-  textH(ctx, def.name, x + 194, 330, 30, CREAM, 'center', 900);
-  text(ctx, def.title.toUpperCase(), x + 194, 348, 11.5, PALETTE.gold, 'center', 800);
+  textH(ctx, def.name, x + 194, 326, 30, CREAM, 'center', 900);
+  text(ctx, def.title.toUpperCase(), x + 194, 343, 11.5, PALETTE.gold, 'center', 800);
   // The fold note: how this beast is made, in its own numbers.
   const fd = def.fold;
   text(ctx, `FOLD NOTE — ${fd.creases} CREASES · ${fd.mountain} MOUNTAIN · ${fd.valley} VALLEY · ${fd.steps} STEPS · ${fd.difficulty}`,
-    x + 194, 364, 10.5, 'rgba(245,239,224,0.85)', 'center', 700);
-  // The cream stat card: three segmented bars, ink on paper.
-  creamPanel(ctx, x + 16, 374, 356, 62);
-  statBarInk(ctx, x + 30, 384, 328, 'REACH', `${def.reachCm} CM`, def.reachCm / 150, '#c2501e');
-  statBarInk(ctx, x + 30, 402, 328, 'SPEED', `${def.walkSpeed} PX/S`, def.walkSpeed / 500, '#2f7d4f');
-  statBarInk(ctx, x + 30, 420, 328, 'MASS', `${def.massKg} KG`, def.massKg / 120, '#2f5fb3');
+    x + 194, 357, 10.5, 'rgba(245,239,224,0.85)', 'center', 700);
+  // The cream stat card: three segmented bars, ink on paper, and
+  // the fold pattern the beast's own mountain/valley split names.
+  creamPanel(ctx, x + 16, 360, 356, 78);
+  statBarInk(ctx, x + 30, 370, 328, 'REACH', `${def.reachCm} CM`, def.reachCm / 150, '#c2501e');
+  statBarInk(ctx, x + 30, 388, 328, 'SPEED', `${def.walkSpeed} PX/S`, def.walkSpeed / 500, '#2f7d4f');
+  statBarInk(ctx, x + 30, 406, 328, 'MASS', `${def.massKg} KG`, def.massKg / 120, '#2f5fb3');
+  text(ctx, `PATTERN: ${patternName(fd)}`, x + 30, 432, 10.5, INK, 'left', 800);
   ruleLines(ctx, def, 356).forEach((line, i) => {
     text(ctx, line, x + 194, 450 + i * 11, 10, 'rgba(245,239,224,0.75)', 'center', 600);
   });
+}
+
+/**
+ * The fold pattern a beast's mountain/valley split names: the side
+ * with more creases is the heavy one, and a split at or beyond
+ * three-to-two reads DEEP. Derived from the fold note's own numbers
+ * — the same split the panel prints one line above the card.
+ */
+function patternName(fd) {
+  if (fd.mountain === fd.valley) return 'EVEN FOLD';
+  if (fd.mountain > fd.valley) return fd.mountain >= fd.valley * 1.5 ? 'DEEP MOUNTAIN' : 'MOUNTAIN-HEAVY';
+  return fd.valley >= fd.mountain * 1.5 ? 'DEEP VALLEY' : 'VALLEY-HEAVY';
 }
 
 /** Wrap a rule line into the panel width, two lines at most. */
@@ -957,7 +997,7 @@ export function drawEnd(ctx, app, t) {
   // a real stat both fighters carry.
   creamPanel(ctx, rx, 170, 580, 188);
   ctx.fillStyle = 'rgba(242,201,76,0.35)';
-  ctx.fillRect(rx + 95, 182, 132, 164);
+  ctx.fillRect(rx + 95, 182, 132, 170);
   text(ctx, winner.def.name, rx + 215, 198, 15, INK, 'right', 900);
   text(ctx, loser.def.name, rx + 365, 198, 15, INK, 'left', 900);
   ctx.fillStyle = 'rgba(20,16,29,0.35)';
@@ -966,12 +1006,13 @@ export function drawEnd(ctx, app, t) {
     ['DAMAGE DEALT', `${Math.round(winner.stats.damageDealt)}`, `${Math.round(loser.stats.damageDealt)}`],
     ['HITS', `${winner.stats.hits}`, `${loser.stats.hits}`],
     ['BEST COMBO', `${winner.stats.bestCombo}`, `${loser.stats.bestCombo}`],
+    ['WHIFF PUNISHES', `${winner.stats.whiffPunishes}`, `${loser.stats.whiffPunishes}`],
     ['BLOCKS', `${winner.stats.blocks}`, `${loser.stats.blocks}`],
     ['THROWS', `${winner.stats.throws}`, `${loser.stats.throws}`],
     ['GUARD BREAKS', `${winner.stats.guardBreaks}`, `${loser.stats.guardBreaks}`],
   ];
   statRows.forEach(([label, wv, lv], i) => {
-    const y = 228 + i * 21;
+    const y = 226 + i * 20;
     text(ctx, wv, rx + 215, y, 14, INK, 'right', 700);
     text(ctx, label, rx + 290, y, 12, INK, 'center', 800);
     text(ctx, lv, rx + 365, y, 14, INK, 'left', 700);
