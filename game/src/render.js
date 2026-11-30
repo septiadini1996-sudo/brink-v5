@@ -8,15 +8,19 @@
 // the game's own throughout: the select's move table is generated from
 // the real frame data, the end card's trio from the real match stats.
 
-import { FIELD, PALETTE, FONT, BRIDGE, clamp, r1 } from './config.js';
+import { FIELD, PALETTE, FONT, BRIDGE, CHIP_DAMAGE, clamp, r1 } from './config.js';
 import { FIGHTERS } from './fighters.js';
 import { moveTable as fighterMoves, moveByKey, onBlock } from './moves.js';
 import { TRIALS } from './trials.js';
 import { LADDER, ladderPanelRows, nextRivalName } from './ladder.js';
 import { isLocked, LOCKED_RUNG } from './unlocks.js';
 import { PAD_BUTTONS } from './input.js';
-import { drawHUD, text, panel, creamPanel, ribbon, CREAM, INK, NAVY } from './hud.js';
+import { drawHUD, healthCorner, roundStar, giantText, text, panel, creamPanel, ribbon, CREAM, INK, NAVY } from './hud.js';
 import { drawOrigamiFighter, drawOrigamiPortrait, drawHitSpark, paperShades } from './origami.js';
+import {
+  hurtBoxRect, hitBoxRect, throwReachRect, frameBarModel, frameBarFor, recentPresses,
+  foldPct, creasesFolded, foldReady, DUMMY_MODES,
+} from './training.js';
 
 /** The six arenas: one bridge, six lights. Pure backdrop data. */
 export const ARENAS = [
@@ -120,7 +124,7 @@ export function drawRuler(ctx, y = FIELD.height - 64) {
   ctx.font = `700 10px ${FONT}`;
   ctx.textAlign = 'center';
   for (let px = BRIDGE.left; px <= BRIDGE.right; px += 10) {
-    const cm = Math.round((px - BRIDGE.left) * 10);
+    const cm = px - BRIDGE.left; // 1 px = 1 cm: the deck is 1000 cm wide
     const major = cm % 100 === 0;
     const mid = cm % 50 === 0;
     ctx.fillRect(px, y + 2, 1.5, major ? 10 : mid ? 7 : 4);
@@ -214,9 +218,280 @@ export function drawFight(ctx, app, t) {
   for (const s of match.sparks ?? []) drawHitSpark(ctx, s.x, s.y, s.forceN);
   drawHUD(ctx, match, app);
   if (app.touch && app.mode !== 'versus') drawPad(ctx, app);
+  if (app.shotName === 'cover' && app.coverStory) {
+    // The staged cover trades the live bottom furniture (fight log,
+    // move readout, meter bar) for the dossier's explainer strip: a
+    // chip row under the callout and three panels along the bottom —
+    // the read, the blows, the frame — every number from the staged
+    // match itself (shots.js builds coverStory out of it).
+    drawCoverChips(ctx, app.coverStory.chips);
+    drawRuler(ctx, 594);
+    drawCoverPanels(ctx, app.coverStory);
+    return;
+  }
   drawMoveReadout(ctx, match);
   drawRuler(ctx);
   drawMeterBar(ctx, match, app.arena);
+}
+
+/** The cover's chip row: three verdicts on the frozen moment. */
+function drawCoverChips(ctx, chips) {
+  const widths = chips.map((c) => {
+    ctx.font = `800 15px ${FONT}`;
+    return ctx.measureText(c.label).width + 30;
+  });
+  const total = widths.reduce((a, b) => a + b, 0) + (chips.length - 1) * 12;
+  let x = (FIELD.width - total) / 2;
+  chips.forEach((c, i) => {
+    ctx.fillStyle = c.fill;
+    ctx.beginPath();
+    ctx.roundRect(x, 344, widths[i], 30, 4);
+    ctx.fill();
+    text(ctx, c.label, x + widths[i] / 2, 365, 15, c.color ?? CREAM, 'center', 800);
+    x += widths[i] + 12;
+  });
+}
+
+/** One explainer panel of the cover strip: label, headline, two lines. */
+function coverPanel(ctx, x, w, dark, label, labelColor, head, lines) {
+  if (dark) panel(ctx, x, 624, w, 88, NAVY);
+  else creamPanel(ctx, x, 624, w, 88);
+  const ink = dark ? CREAM : INK;
+  text(ctx, label, x + 16, 648, 13, labelColor, 'left', 800);
+  text(ctx, head, x + 16, 670, 15, ink, 'left', 800);
+  lines.forEach((line, i) => text(ctx, line, x + 16, 690 + i * 16, 12, ink, 'left', 600));
+}
+
+/** THE READ / THE BLOWS / THE FRAME, side by side along the bottom. */
+function drawCoverPanels(ctx, story) {
+  coverPanel(ctx, 16, 400, false, 'THE READ:', '#c2501e', story.readHead, story.readLines);
+  coverPanel(ctx, 432, 416, true, 'THE BLOWS:', PALETTE.gold, story.comboHead, story.comboLines);
+  coverPanel(ctx, 864, 400, false, 'THE FRAME:', '#2f6db3', story.frameHead, story.frameLines);
+}
+
+/**
+ * The training room's walls: a dark navy studio — quiet panels on the
+ * back wall, a floor the beasts stand on, a dashed centre line. The
+ * room carries no arena light: this is where the game is studied,
+ * not staged.
+ */
+function drawTrainingBackdrop(ctx) {
+  const g = ctx.createLinearGradient(0, 0, 0, FIELD.height);
+  g.addColorStop(0, '#251b52');
+  g.addColorStop(0.6, '#1a1338');
+  g.addColorStop(1, '#100b22');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, FIELD.width, FIELD.height);
+  ctx.fillStyle = 'rgba(140,120,240,0.07)';
+  ctx.fillRect(56, 120, 300, 330);
+  ctx.fillRect(924, 120, 300, 330);
+  ctx.fillRect(452, 84, 376, 150);
+  // The floor and its horizon.
+  ctx.fillStyle = '#150e2a';
+  ctx.fillRect(0, 470, FIELD.width, FIELD.height - 470);
+  ctx.fillStyle = 'rgba(245,239,224,0.22)';
+  ctx.fillRect(0, 470, FIELD.width, 2);
+  ctx.fillStyle = 'rgba(245,239,224,0.16)';
+  for (let x = 24; x < FIELD.width; x += 64) ctx.fillRect(x, 556, 30, 3);
+}
+
+/**
+ * The three engine boxes, drawn over the beasts in the room's colours:
+ * green hurt boxes (the body boxes), the red hit box of a live strike,
+ * the violet throw reach along the floor. Every rectangle is
+ * training.js's reading of the same numbers combat resolves with.
+ */
+function drawTrainingBoxes(ctx, match) {
+  const reach = throwReachRect(match.p1);
+  ctx.fillStyle = 'rgba(155,126,222,0.14)';
+  ctx.fillRect(reach.x, reach.y, reach.w, reach.h);
+  ctx.lineWidth = 3;
+  for (const f of [match.p1, match.p2]) {
+    const hurt = hurtBoxRect(f);
+    ctx.strokeStyle = '#3fae6a';
+    ctx.strokeRect(hurt.x, hurt.y, hurt.w, hurt.h);
+  }
+  const hit = hitBoxRect(match.p1) ?? hitBoxRect(match.p2);
+  if (hit) {
+    ctx.strokeStyle = '#e5534b';
+    ctx.strokeRect(hit.x, hit.y, hit.w, hit.h);
+  }
+  ctx.strokeStyle = '#9b7ede';
+  ctx.strokeRect(reach.x, reach.y, reach.w, reach.h);
+}
+
+/** The LAST 8 PRESSES column: the player's real inputs, aged in frames. */
+function drawPressesPanel(ctx, app) {
+  panel(ctx, 16, 258, 150, 292, 'rgba(16,12,28,0.92)');
+  text(ctx, 'LAST 8 PRESSES', 28, 284, 11.5, PALETTE.gold, 'left', 800);
+  const presses = app.training ? recentPresses(app.training) : [];
+  presses.forEach((p, i) => {
+    const y = 314 + i * 29;
+    // Each press on its own cream chip: label left, age right.
+    ctx.fillStyle = CREAM;
+    ctx.beginPath();
+    ctx.roundRect(24, y - 14, 134, 23, 3);
+    ctx.fill();
+    text(ctx, p.label, 31, y + 2, 12.5, INK, 'left', 800);
+    text(ctx, `${p.framesAgo}F`, 151, y + 2, 11.5, INK, 'right', 700);
+  });
+  if (presses.length === 0) text(ctx, 'NO PRESSES YET', 28, 314, 12, PALETTE.muted, 'left', 600);
+}
+
+/** The frame-data subject: P1's live strike, else the last one thrown. */
+function trainingSubject(app) {
+  const live = frameBarModel(app.match.p1);
+  if (live) return live;
+  const last = app.training?.lastMove;
+  if (last) return frameBarFor(last, last.startup + last.active + last.recovery);
+  return null;
+}
+
+/** The FRAME DATA panel: the subject move's own numbers, read live. */
+function drawFrameDataPanel(ctx, app) {
+  panel(ctx, 182, 258, 610, 92, 'rgba(16,12,28,0.92)');
+  const model = trainingSubject(app);
+  if (!model) {
+    text(ctx, 'FRAME DATA: NO MOVE YET — THROW ONE', 202, 300, 16, PALETTE.gold, 'left', 800);
+    return;
+  }
+  const m = model.move;
+  const ob = onBlock(m);
+  text(ctx, `FRAME DATA: ${m.name.toUpperCase()}, REACH ${m.reachCm} CM`, 202, 288, 16.5, PALETTE.gold, 'left', 800);
+  text(ctx, `STARTUP ${m.startup} ACTIVE ${m.active} RECOVERY ${m.recovery}`, 202, 318, 20, CREAM, 'left', 800);
+  text(ctx, `${ob.frames} ON BLOCK, ${ob.status === 'SAFE' ? 'SAFE' : 'PUNISHABLE'}`, 202, 343, 15,
+    ob.status === 'SAFE' ? '#57a773' : '#e5534b', 'left', 800);
+}
+
+/** The FRAME BAR panel: phase ticks with a playhead on the live frame. */
+function drawFrameBarPanel(ctx, app) {
+  panel(ctx, 808, 258, 456, 92, 'rgba(16,12,28,0.92)');
+  text(ctx, 'FRAME BAR', 828, 284, 13, PALETTE.gold, 'left', 800);
+  const model = trainingSubject(app);
+  if (!model) {
+    text(ctx, '—', 1244, 284, 12, PALETTE.muted, 'right', 700);
+    return;
+  }
+  text(ctx, model.move.name.toUpperCase(), 1244, 284, 12, PALETTE.muted, 'right', 700);
+  const x0 = 828;
+  const w = 416;
+  const tickW = w / model.total;
+  let cx = x0;
+  for (const seg of model.segments) {
+    ctx.fillStyle = seg.color;
+    for (let i = 0; i < seg.frames; i += 1) {
+      ctx.fillRect(cx + i * tickW + 0.75, 296, Math.max(1.5, tickW - 1.5), 22);
+    }
+    text(ctx, seg.label, cx + 1, 342, 10, PALETTE.muted, 'left', 700);
+    cx += seg.frames * tickW;
+  }
+  // The playhead: a white needle on the frame the move is living.
+  const px = x0 + model.elapsed * tickW;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(px - 1.5, 291, 3, 32);
+}
+
+/**
+ * The room's bottom bar: the box legend centred, and each side's FOLD
+ * meter in the corners — five gold folds, one per 20% of the beast
+ * folded by landed blows, with the crease count read aloud between.
+ */
+function drawFoldBar(ctx, match) {
+  ctx.fillStyle = '#0d0912';
+  ctx.fillRect(0, 656, FIELD.width, 64);
+  const legend = [['#3fae6a', 'HURT BOX'], ['#e5534b', 'HIT BOX'], ['#9b7ede', 'THROW REACH']];
+  ctx.font = `800 12px ${FONT}`;
+  const itemW = legend.map(([, label]) => 18 + ctx.measureText(label).width);
+  const totalW = itemW.reduce((a, b) => a + b, 0) + (legend.length - 1) * 30;
+  let lx = (FIELD.width - totalW) / 2;
+  legend.forEach(([color, label], i) => {
+    ctx.fillStyle = color;
+    ctx.fillRect(lx, 666, 12, 12);
+    text(ctx, label, lx + 18, 677, 12, CREAM, 'left', 800);
+    lx += itemW[i] + 30;
+  });
+  const foldSide = (f, x0, alignRight) => {
+    const pct = foldPct(f);
+    const segs = Math.floor(pct / 20);
+    text(ctx, 'FOLD', alignRight ? x0 : x0, 706, 15, PALETTE.gold, alignRight ? 'right' : 'left', 900);
+    const startX = alignRight ? x0 - 5 * 46 - 52 : x0 + 52;
+    for (let i = 0; i < 5; i += 1) {
+      const idx = alignRight ? 4 - i : i;
+      ctx.save();
+      ctx.translate(startX + idx * 46, 694);
+      ctx.transform(1, 0, -0.25, 1, 0, 0);
+      ctx.fillStyle = i < segs ? '#f2c94c' : 'rgba(245,239,224,0.16)';
+      ctx.fillRect(0, 0, 38, 12);
+      ctx.restore();
+    }
+  };
+  foldSide(match.p1, 20, false);
+  foldSide(match.p2, FIELD.width - 20, true);
+  const p1 = match.p1;
+  text(ctx, foldReady(p1) ? 'FULL FOLD READY' : `FOLD ${creasesFolded(p1)} OF ${p1.def.fold.creases} CREASES · ${foldPct(p1)}%`,
+    640, 706, 14, PALETTE.gold, 'center', 800);
+}
+
+/**
+ * The training room frame, composed as the bracket's champions stage
+ * theirs: corners with the dummy labelled, the infinite clock and
+ * TRAINING ribbon at centre, the headline, the presses column, the
+ * frame data and frame bar panels, the boxes over a live beat, the
+ * ruler, and the fold bar along the bottom.
+ */
+export function drawTrainingRoom(ctx, app, t) {
+  const match = app.match;
+  drawTrainingBackdrop(ctx);
+  drawSpotlight(ctx, (match.p1.body.x + match.p2.body.x) / 2);
+  const order = match.p1.body.x <= match.p2.body.x ? [match.p1, match.p2] : [match.p2, match.p1];
+  for (const f of order) drawOrigamiFighter(ctx, f, t, 1.05);
+  for (const s of match.sparks ?? []) drawHitSpark(ctx, s.x, s.y, s.forceN);
+  drawTrainingBoxes(ctx, match);
+  healthCorner(ctx, 24, 34, 480, match.p1, 'PLAYER 1', false);
+  healthCorner(ctx, 776, 34, 480, match.p2, 'TRAINING DUMMY', true);
+  // The infinite clock: a cream card with the one honest numeral.
+  creamPanel(ctx, 592, 6, 96, 62);
+  text(ctx, '∞', 640, 56, 42, INK, 'center', 900);
+  roundStar(ctx, 566, 88, match.p1.roundsWon > 0, match.p1.def.color);
+  roundStar(ctx, 714, 88, match.p2.roundsWon > 0, match.p2.def.color);
+  ribbon(ctx, 640, 104, 'TRAINING', 14);
+  // The dummy's crease readout, top right, with its fold pips.
+  const dummy = match.p2;
+  text(ctx, `CREASE ${creasesFolded(dummy)} OF ${dummy.def.fold.creases}`, 1256, 170, 12.5, PALETTE.gold, 'right', 800);
+  const n = dummy.def.fold.creases;
+  const folded = creasesFolded(dummy);
+  for (let i = 0; i < n; i += 1) {
+    const sx = 1256 - (n - i) * 13 + 3;
+    ctx.fillStyle = i < folded ? '#f2c94c' : 'rgba(245,239,224,0.22)';
+    ctx.fillRect(sx, 180, 10, 10);
+  }
+  const modeLabel = DUMMY_MODES.find((m) => m.id === (app.training?.dummyMode ?? 'block'))?.label ?? 'BLOCK';
+  text(ctx, `DUMMY MODE: ${modeLabel} — TAB TO CYCLE`, 24, 170, 11.5, PALETTE.muted, 'left', 700);
+  giantText(ctx, 'TRAINING ROOM, HIT BOXES ON', 640, 234, 52, CREAM);
+  drawPressesPanel(ctx, app);
+  drawFrameDataPanel(ctx, app);
+  drawFrameBarPanel(ctx, app);
+  // The moment's callout, over the fighters.
+  if (match.phase === 'intro') {
+    giantText(ctx, match.phaseT > 45 ? 'ROUND 1' : 'FIGHT!', 640, 440, 72, CREAM);
+  } else if (match.guardFlash) {
+    giantText(ctx, 'GUARD BREAK!', 640, 428, 76, '#ffb35c');
+  } else if (match.blockFlash) {
+    giantText(ctx, 'BLOCKED!', 640, 428, 80, '#8b93ff');
+    const chip = dummy.def.rule && dummy.def.rule.id === 'bedrock' ? 0 : CHIP_DAMAGE;
+    text(ctx, `${match.blockFlash.forceN} N ABSORBED · CHIP +${chip}% — NO LAUNCH`, 640, 466, 22, CREAM, 'center', 800);
+  } else if (match.superFlash) {
+    giantText(ctx, 'OVERDRIVE!', 640, 428, 76, '#ffdf6b');
+  }
+  // Flying numbers, as the HUD draws them.
+  for (const fl of match.floaters) {
+    ctx.globalAlpha = clamp(fl.t / 30, 0, 1);
+    text(ctx, fl.text, fl.x, fl.y - (60 - fl.t) * 0.7, 17, fl.color, 'center', 800);
+  }
+  ctx.globalAlpha = 1;
+  if (app.touch) drawPad(ctx, app);
+  drawRuler(ctx, 632);
+  drawFoldBar(ctx, match);
 }
 
 /** One clickable paper button; the caller keeps the returned rect. */
@@ -269,13 +544,14 @@ export function drawMenu(ctx, app, t) {
     ['SOLO FIGHT', 'YOU VS THE CPU', 'solo'],
     ['TITLE LADDER', '10 RUNGS · 2 LOCKED BEASTS', 'ladder'],
     ['COMBO TRIALS', '48 CHAINS · REAL COMBOS', 'trials'],
+    ['TRAINING ROOM', 'HIT BOXES · FRAME DATA', 'training'],
   ];
   tiles.forEach(([label, sub, mode], i) => {
-    const x = 150 + i * 252;
-    panel(ctx, x, 256, 236, 84, 'rgba(27,36,64,0.94)', i === 0 ? PALETTE.gold : 'rgba(245,239,224,0.5)');
-    text(ctx, label, x + 118, 292, 19, i === 0 ? PALETTE.gold : CREAM, 'center', 900);
-    text(ctx, sub, x + 118, 318, 11, PALETTE.muted, 'center', 700);
-    buttons.push({ x, y: 256, w: 236, h: 84, action: 'mode', mode });
+    const x = 150 + i * 198;
+    panel(ctx, x, 256, 182, 84, 'rgba(27,36,64,0.94)', i === 0 ? PALETTE.gold : 'rgba(245,239,224,0.5)');
+    text(ctx, label, x + 91, 292, 16.5, i === 0 ? PALETTE.gold : CREAM, 'center', 900);
+    text(ctx, sub, x + 91, 318, 10, PALETTE.muted, 'center', 700);
+    buttons.push({ x, y: 256, w: 182, h: 84, action: 'mode', mode });
   });
   // The roster: all twelve beasts, folded small, with their numbers.
   FIGHTERS.forEach((def, i) => {
@@ -301,29 +577,39 @@ export function drawMenu(ctx, app, t) {
   return { buttons };
 }
 
-/** One select panel: the big beast, its numbers, its rule. */
+/** One select panel: the big beast, its numbers, its rule, its fold note. */
 function selectPanel(ctx, x, def, tag, tint, locked, facing = 1) {
-  panel(ctx, x, 84, 388, 396, 'rgba(20,16,29,0.94)', tint);
+  panel(ctx, x, 84, 388, 380, 'rgba(20,16,29,0.94)', tint);
   ctx.fillStyle = tint;
   ctx.fillRect(x, 84, 388, 36);
   text(ctx, tag, x + 194, 109, 17, '#ffffff', 'center', 900);
+  // The READY tag, slanted gold at the panel's top corner.
+  ctx.save();
+  ctx.translate(x + 344, 140);
+  ctx.rotate(-0.13);
+  text(ctx, 'READY', 0, 0, 15, PALETTE.gold, 'center', 900);
+  ctx.restore();
   if (locked) {
     const ghost = { ...def, color: '#241f31', dark: '#171221', accent: '#3d3654' };
-    const fig = makeFigure(ghost, x + 194, 318, facing);
-    drawOrigamiFighter(ctx, fig, 0, 0.66);
-    text(ctx, 'LOCKED', x + 194, 356, 22, '#8a83a0', 'center', 900);
-    text(ctx, `BEAT LADDER RUNG ${LOCKED_RUNG[def.id]} TO UNFOLD`, x + 194, 382, 12.5, PALETTE.muted, 'center', 700);
+    const fig = makeFigure(ghost, x + 194, 300, facing);
+    drawOrigamiFighter(ctx, fig, 0, 0.62);
+    text(ctx, 'LOCKED', x + 194, 344, 22, '#8a83a0', 'center', 900);
+    text(ctx, `BEAT LADDER RUNG ${LOCKED_RUNG[def.id]} TO UNFOLD`, x + 194, 370, 12.5, PALETTE.muted, 'center', 700);
     return;
   }
-  const fig = makeFigure(def, x + 194, 318, facing);
-  drawOrigamiFighter(ctx, fig, 0, 0.66);
-  text(ctx, def.name, x + 194, 350, 24, CREAM, 'center', 900);
-  text(ctx, def.title.toUpperCase(), x + 194, 369, 11.5, def.accent, 'center', 800);
-  statBar(ctx, x + 22, 378, 344, 'REACH', `${def.reachCm} CM`, def.reachCm / 150, def.color);
-  statBar(ctx, x + 22, 401, 344, 'SPEED', `${def.walkSpeed} PX/S`, def.walkSpeed / 500, def.color);
-  statBar(ctx, x + 22, 424, 344, 'MASS', `${def.massKg} KG`, def.massKg / 120, def.color);
+  const fig = makeFigure(def, x + 194, 300, facing);
+  drawOrigamiFighter(ctx, fig, 0, 0.6);
+  text(ctx, def.name, x + 194, 328, 24, CREAM, 'center', 900);
+  text(ctx, def.title.toUpperCase(), x + 194, 346, 11.5, def.accent, 'center', 800);
+  // The fold note: how this beast is made, in its own numbers.
+  const fd = def.fold;
+  text(ctx, `FOLD NOTE — ${fd.creases} CREASES · ${fd.mountain} MOUNTAIN · ${fd.valley} VALLEY · ${fd.steps} STEPS · ${fd.difficulty}`,
+    x + 194, 364, 10.5, PALETTE.gold, 'center', 700);
+  statBar(ctx, x + 22, 372, 344, 'REACH', `${def.reachCm} CM`, def.reachCm / 150, def.color);
+  statBar(ctx, x + 22, 394, 344, 'SPEED', `${def.walkSpeed} PX/S`, def.walkSpeed / 500, def.color);
+  statBar(ctx, x + 22, 416, 344, 'MASS', `${def.massKg} KG`, def.massKg / 120, def.color);
   ruleLines(ctx, def, 344).forEach((line, i) => {
-    text(ctx, line, x + 22, 464 + i * 13, 11, PALETTE.muted, 'left', 600);
+    text(ctx, line, x + 22, 452 + i * 12.5, 11, PALETTE.muted, 'left', 600);
   });
 }
 
@@ -340,31 +626,36 @@ function ruleLines(ctx, def, w) {
   return lines.slice(0, 2);
 }
 
-/** One move table: the real 13 moves of a fighter, with block chips. */
+/** One move table: the real 13 moves of a fighter, full frame data. */
 function moveTable(ctx, x, y, w, def, tag) {
   text(ctx, `${tag} · ${def.name} — MOVE LIST (${fighterMoves(def).length})`, x, y, 13, PALETTE.gold, 'left', 800);
   const rows = fighterMoves(def);
   const colName = x;
-  const colReach = x + w - 218;
-  const colRec = x + w - 148;
-  const colBlock = x + w - 78;
+  const colS = x + w - 336;
+  const colA = x + w - 268;
+  const colR = x + w - 200;
+  const colBlock = x + w - 128;
   text(ctx, 'MOVE', colName, y + 17, 10, PALETTE.muted, 'left', 800);
-  text(ctx, 'REACH', colReach, y + 17, 10, PALETTE.muted, 'left', 800);
-  text(ctx, 'RECOVERY', colRec, y + 17, 10, PALETTE.muted, 'left', 800);
+  text(ctx, 'STARTUP', colS, y + 17, 10, PALETTE.muted, 'left', 800);
+  text(ctx, 'ACTIVE', colA, y + 17, 10, PALETTE.muted, 'left', 800);
+  text(ctx, 'RECOVERY', colR, y + 17, 10, PALETTE.muted, 'left', 800);
   text(ctx, 'ON BLOCK', colBlock, y + 17, 10, PALETTE.muted, 'left', 800);
+  text(ctx, 'REACH', x + w - 4, y + 17, 10, PALETTE.muted, 'right', 800);
   rows.forEach((m, i) => {
-    const ry = y + 31 + i * 12.2;
-    if (i % 2 === 0) { ctx.fillStyle = 'rgba(245,239,224,0.05)'; ctx.fillRect(x - 4, ry - 9.5, w + 8, 12); }
+    const ry = y + 31 + i * 11.4;
+    if (i % 2 === 0) { ctx.fillStyle = 'rgba(245,239,224,0.05)'; ctx.fillRect(x - 4, ry - 9, w + 8, 11.4); }
     text(ctx, m.name, colName, ry, 11, m.super ? '#ffdf6b' : CREAM, 'left', m.super ? 800 : 600);
-    text(ctx, `${m.reachCm}`, colReach, ry, 11, PALETTE.muted, 'left', 600);
-    text(ctx, `${m.recovery}F`, colRec, ry, 11, PALETTE.muted, 'left', 600);
+    text(ctx, `${m.startup}`, colS, ry, 11, PALETTE.muted, 'left', 600);
+    text(ctx, `${m.active}`, colA, ry, 11, PALETTE.muted, 'left', 600);
+    text(ctx, `${m.recovery}`, colR, ry, 11, PALETTE.muted, 'left', 600);
     const ob = onBlock(m);
     const safe = ob.status === 'SAFE';
     ctx.fillStyle = safe ? 'rgba(87,167,115,0.85)' : 'rgba(229,83,75,0.85)';
-    ctx.beginPath(); ctx.roundRect(colBlock, ry - 9.5, 74, 12, 4); ctx.fill();
-    text(ctx, `${ob.status} ${ob.frames > 0 ? `+${ob.frames}` : ob.frames}`, colBlock + 37, ry, 9.5, '#ffffff', 'center', 800);
+    ctx.beginPath(); ctx.roundRect(colBlock, ry - 9, 76, 11.4, 4); ctx.fill();
+    text(ctx, `${ob.status} ${ob.frames > 0 ? `+${ob.frames}` : ob.frames}`, colBlock + 38, ry, 9.5, '#ffffff', 'center', 800);
+    text(ctx, `${m.reachCm}`, x + w - 4, ry, 11, PALETTE.muted, 'right', 600);
   });
-  return y + 31 + rows.length * 12.2;
+  return y + 31 + rows.length * 11.4;
 }
 
 /** The select screen: two paper panels, the grid, tables, the strip. */
@@ -380,38 +671,48 @@ export function drawSelect(ctx, app, t) {
   const p1def = FIGHTERS[app.sel.p1];
   const p2def = FIGHTERS[app.sel.p2];
   selectPanel(ctx, 16, p1def, 'PLAYER 1', '#c23b31', isLocked(app.unlocks, p1def.id));
-  selectPanel(ctx, 876, p2def, 'PLAYER 2', '#2f5fb3', isLocked(app.unlocks, p2def.id), -1);
+  selectPanel(ctx, 876, p2def, app.mode === 'training' ? 'TRAINING DUMMY' : 'PLAYER 2', '#2f5fb3', isLocked(app.unlocks, p2def.id), -1);
   // The grid of twelve between the panels, two of them locked shadows.
   FIGHTERS.forEach((def, i) => {
     const col = i % 3;
     const row = Math.floor(i / 3);
     const x = 424 + col * 148;
-    const y = 84 + row * 90;
+    const y = 84 + row * 86;
     const locked = isLocked(app.unlocks, def.id);
     const picked = i === app.sel.p1 || i === app.sel.p2;
-    panel(ctx, x, y, 136, 82, locked ? 'rgba(16,12,24,0.95)' : 'rgba(20,16,29,0.92)', picked ? PALETTE.gold : def.color);
+    panel(ctx, x, y, 136, 78, locked ? 'rgba(16,12,24,0.95)' : 'rgba(20,16,29,0.92)', picked ? PALETTE.gold : def.color);
     if (locked) {
       const ghost = { ...def, color: '#241f31', dark: '#171221', accent: '#3d3654' };
-      drawOrigamiPortrait(ctx, ghost, x + 68, y + 33, 0.34);
-      text(ctx, 'LOCKED', x + 68, y + 72, 11, '#8a83a0', 'center', 900);
+      drawOrigamiPortrait(ctx, ghost, x + 68, y + 30, 0.34);
+      text(ctx, 'LOCKED', x + 68, y + 68, 11, '#8a83a0', 'center', 900);
     } else {
-      drawOrigamiPortrait(ctx, def, x + 68, y + 33, 0.34);
-      text(ctx, def.name, x + 68, y + 72, 12.5, CREAM, 'center', 800);
+      drawOrigamiPortrait(ctx, def, x + 68, y + 30, 0.34);
+      text(ctx, def.name, x + 68, y + 68, 12.5, CREAM, 'center', 800);
     }
     if (i === app.sel.p1) text(ctx, 'P1', x + 12, y + 18, 11, '#ff8a7a', 'left', 900);
     if (i === app.sel.p2) text(ctx, 'P2', x + 124, y + 18, 11, '#8ab4ff', 'right', 900);
   });
   // Stage chips under the grid.
-  text(ctx, 'STAGE — TAB CYCLES', 640, 466, 11, PALETTE.muted, 'center', 800);
+  text(ctx, 'STAGE — TAB CYCLES', 640, 452, 11, PALETTE.muted, 'center', 800);
   ARENAS.forEach((a, i) => {
     const x = 424 + i * 74;
     ctx.fillStyle = i === app.arenaIdx ? PALETTE.gold : 'rgba(245,239,224,0.14)';
-    ctx.beginPath(); ctx.roundRect(x, 474, 66, 20, 6); ctx.fill();
-    text(ctx, a.id.toUpperCase(), x + 33, 488, 10.5, i === app.arenaIdx ? INK : CREAM, 'center', 800);
+    ctx.beginPath(); ctx.roundRect(x, 460, 66, 18, 6); ctx.fill();
+    text(ctx, a.id.toUpperCase(), x + 33, 473, 10.5, i === app.arenaIdx ? INK : CREAM, 'center', 800);
   });
   // The move tables for both picks, side by side.
-  moveTable(ctx, 16, 512, 612, p1def, 'P1');
-  moveTable(ctx, 652, 512, 612, p2def, 'P2');
+  moveTable(ctx, 16, 492, 612, p1def, 'P1');
+  moveTable(ctx, 652, 492, 612, p2def, 'P2');
+  // The match-up verdict under the tables, from the same numbers:
+  // who out-reaches whom, and how much of the shorter list is unsafe.
+  const reachLead = p1def.reachCm - p2def.reachCm;
+  const leader = reachLead >= 0 ? p1def : p2def;
+  const shorter = reachLead >= 0 ? p2def : p1def;
+  const punishable = fighterMoves(shorter).filter((m) => onBlock(m).status !== 'SAFE').length;
+  const matchLine = reachLead === 0
+    ? `MATCH-UP: EVEN REACH AT ${p1def.reachCm} CM · ${punishable} OF ${shorter.name}'S ${fighterMoves(shorter).length} MOVES ARE PUNISHABLE ON BLOCK`
+    : `MATCH-UP: ${leader.name} OUT-REACHES ${shorter.name} BY ${Math.abs(reachLead)} CM · ${punishable} OF ${shorter.name}'S ${fighterMoves(shorter).length} MOVES ARE PUNISHABLE ON BLOCK`;
+  text(ctx, matchLine, 640, 680, 13, '#e5534b', 'center', 800);
   // The gold count strip along the bottom.
   ctx.fillStyle = PALETTE.gold;
   ctx.fillRect(0, 696, FIELD.width, 24);
@@ -438,7 +739,9 @@ export function drawVersus(ctx, app, t) {
   text(ctx, p2def.name, 930, 120, 44, CREAM, 'center', 900);
   text(ctx, `${p1def.title}  ·  ${p1def.massKg} KG · REACH ${p1def.reachCm} CM`, 350, 152, 14, p1def.accent, 'center', 700);
   text(ctx, `${p2def.title}  ·  ${p2def.massKg} KG · REACH ${p2def.reachCm} CM`, 930, 152, 14, p2def.accent, 'center', 700);
-  ribbon(ctx, 640, 560, app.mode === 'ladder' ? `TITLE LADDER — RUNG ${app.ladderRung} OF 10` : `${app.arena.name}`, 16);
+  ribbon(ctx, 640, 560, app.mode === 'ladder' ? `TITLE LADDER — RUNG ${app.ladderRung} OF 10`
+    : app.mode === 'training' ? 'TRAINING ROOM — HIT BOXES ON'
+    : `${app.arena.name}`, 16);
   text(ctx, 'ENTER OR CLICK — FIGHT', 640, 640, 15, CREAM, 'center', 800);
   drawRuler(ctx);
   return { buttons: [] };
@@ -460,8 +763,13 @@ export function drawEnd(ctx, app, t) {
   drawOrigamiFighter(ctx, wFig, t, 1.5);
   const winnerRounds = end.rounds.filter((r) => r.winner === winner.def.name).length;
   const loserRounds = end.rounds.filter((r) => r.winner === loser.def.name).length;
-  text(ctx, `${winner.def.name} WINS!`, 40, 108, 56, CREAM, 'left', 900);
-  text(ctx, `${end.winnerTag} TAKES THE MATCH, ${winnerRounds} ROUNDS TO ${loserRounds}`, 40, 146, 17, PALETTE.gold, 'left', 800);
+  text(ctx, `${winner.def.name} WINS!`, 40, 108, 56, PALETTE.gold, 'left', 900);
+  // The verdict strip under the headline: dark bar, cream words.
+  ctx.font = `800 17px ${FONT}`;
+  const stripW = Math.max(560, ctx.measureText(`${end.winnerTag} TAKES THE MATCH, ${winnerRounds} ROUNDS TO ${loserRounds}`).width + 40);
+  ctx.fillStyle = INK;
+  ctx.fillRect(40, 122, stripW, 32);
+  text(ctx, `${end.winnerTag} TAKES THE MATCH, ${winnerRounds} ROUNDS TO ${loserRounds}`, 60, 144, 17, CREAM, 'left', 800);
   // Badge panel (or the rank panel when no new badge was earned).
   panel(ctx, 40, 470, 560, 84, 'rgba(27,36,64,0.95)', PALETTE.gold);
   if (end.badge) {
@@ -472,13 +780,16 @@ export function drawEnd(ctx, app, t) {
     text(ctx, end.rankLine, 60, 528, 13.5, CREAM, 'left', 600);
   }
   const wst = winner.stats;
-  text(ctx, `WINNER'S LEDGER — DAMAGE DEALT ${Math.round(wst.damageDealt)} · HITS ${wst.hits} · BIGGEST HIT ${wst.biggestHitN} N · LONGEST FLIGHT ${r1(wst.longestFlightM)} M · TRIALS CLEARED ${app.trialsClearedSession} OF ${TRIALS.length}`, 40, 580, 12, PALETTE.muted, 'left', 700);
-  // Right column: the rounds record, the stat trio, the highlights.
+  text(ctx, `WINNER'S LEDGER — DAMAGE DEALT ${Math.round(wst.damageDealt)} · HITS ${wst.hits} · BIGGEST HIT ${wst.biggestHitN} N · LONGEST FLIGHT ${r1(wst.longestFlightM)} M`, 40, 600, 11.5, PALETTE.muted, 'left', 700);
+  // Right column: the rounds record, the head-to-head numbers table,
+  // the highlights. The rounds and the numbers sit on cream, as the
+  // bracket's champions print theirs — ink on paper, winner's column
+  // washed gold.
   const rx = 660;
-  panel(ctx, rx, 40, 580, 150, 'rgba(20,16,29,0.94)');
-  text(ctx, 'THE ROUNDS', rx + 20, 68, 15, PALETTE.gold, 'left', 900);
+  creamPanel(ctx, rx, 40, 580, 118);
+  text(ctx, 'THE ROUNDS', rx + 20, 68, 15, INK, 'left', 900);
   end.rounds.forEach((r, i) => {
-    text(ctx, `ROUND ${r.round} — ${r.winner} · ${r.cause}`, rx + 20, 96 + i * 24, 14.5, CREAM, 'left', 600);
+    text(ctx, `ROUND ${r.round} — ${r.winner} · ${r.cause} · ${r.secondsLeft} S LEFT`, rx + 20, 96 + i * 24, 14.5, INK, 'left', 600);
   });
   const launchM = winner.stats.longestLaunchM;
   if (launchM >= 5) {
@@ -486,20 +797,31 @@ export function drawEnd(ctx, app, t) {
     ctx.beginPath(); ctx.roundRect(rx + 356, 52, 204, 24, 6); ctx.fill();
     text(ctx, `NEW RECORD — ${r1(launchM)} M LAUNCH`, rx + 458, 69, 12, '#ffffff', 'center', 900);
   }
-  const ws = winner.stats;
-  const trio = [
-    [`${ws.bestCombo}`, 'BEST COMBO'],
-    [`${Math.round(ws.damageDealt)}`, 'DAMAGE DEALT'],
-    [`${ws.blocks}`, 'BLOCKS'],
+  // The numbers table: winner's column left, loser's right, every row
+  // a real stat both fighters carry.
+  creamPanel(ctx, rx, 170, 580, 188);
+  ctx.fillStyle = 'rgba(242,201,76,0.35)';
+  ctx.fillRect(rx + 95, 182, 132, 164);
+  text(ctx, winner.def.name, rx + 215, 198, 15, INK, 'right', 900);
+  text(ctx, loser.def.name, rx + 365, 198, 15, INK, 'left', 900);
+  ctx.fillStyle = 'rgba(20,16,29,0.35)';
+  ctx.fillRect(rx + 20, 206, 540, 1.5);
+  const statRows = [
+    ['DAMAGE DEALT', `${Math.round(winner.stats.damageDealt)}`, `${Math.round(loser.stats.damageDealt)}`],
+    ['HITS', `${winner.stats.hits}`, `${loser.stats.hits}`],
+    ['BEST COMBO', `${winner.stats.bestCombo}`, `${loser.stats.bestCombo}`],
+    ['BLOCKS', `${winner.stats.blocks}`, `${loser.stats.blocks}`],
+    ['THROWS', `${winner.stats.throws}`, `${loser.stats.throws}`],
+    ['GUARD BREAKS', `${winner.stats.guardBreaks}`, `${loser.stats.guardBreaks}`],
   ];
-  trio.forEach(([num, label], i) => {
-    const x = rx + i * 196;
-    panel(ctx, x, 206, 184, 84, 'rgba(27,36,64,0.95)');
-    text(ctx, num, x + 92, 248, 30, CREAM, 'center', 900);
-    text(ctx, label, x + 92, 274, 11.5, PALETTE.muted, 'center', 800);
+  statRows.forEach(([label, wv, lv], i) => {
+    const y = 228 + i * 21;
+    text(ctx, wv, rx + 215, y, 14, INK, 'right', 700);
+    text(ctx, label, rx + 290, y, 12, INK, 'center', 800);
+    text(ctx, lv, rx + 365, y, 14, INK, 'left', 700);
   });
-  panel(ctx, rx, 306, 580, 118, 'rgba(20,16,29,0.94)');
-  text(ctx, 'HIGHLIGHTS', rx + 20, 332, 14, PALETTE.gold, 'left', 900);
+  panel(ctx, rx, 370, 580, 96, 'rgba(20,16,29,0.94)');
+  text(ctx, 'HIGHLIGHTS', rx + 20, 396, 14, PALETTE.gold, 'left', 900);
   // The highlights string, word-wrapped into the panel (at most four
   // lines; the string itself is the match's own, from combat.js).
   const hlWords = (end.highlightsText ?? '').split(' ');
@@ -510,20 +832,20 @@ export function drawEnd(ctx, app, t) {
     if (hlCur && ctx.measureText(`${hlCur} ${word}`).width > 536) { hlLines.push(hlCur); hlCur = word; } else hlCur = hlCur ? `${hlCur} ${word}` : word;
   }
   if (hlCur) hlLines.push(hlCur);
-  hlLines.slice(0, 4).forEach((h, i) => {
-    text(ctx, h, rx + 20, 358 + i * 20, 13.5, CREAM, 'left', 600);
+  hlLines.slice(0, 3).forEach((h, i) => {
+    text(ctx, h, rx + 20, 420 + i * 19, 13.5, CREAM, 'left', 600);
   });
-  if (hlLines.length === 0) text(ctx, 'A quiet match — no records set.', rx + 20, 358, 14, PALETTE.muted, 'left', 600);
+  if (hlLines.length === 0) text(ctx, 'A quiet match — no records set.', rx + 20, 420, 14, PALETTE.muted, 'left', 600);
   // The ladder panel under the highlights, or the versus note.
-  panel(ctx, rx, 440, 580, 114, 'rgba(20,16,29,0.94)');
+  panel(ctx, rx, 478, 580, 106, 'rgba(20,16,29,0.94)');
   if (app.mode === 'ladder') {
-    text(ctx, 'TITLE LADDER', rx + 20, 466, 14, PALETTE.gold, 'left', 900);
+    text(ctx, 'TITLE LADDER', rx + 20, 504, 14, PALETTE.gold, 'left', 900);
     const beaten = end.winnerIsP1 ? app.ladderRung : app.ladderRung - 1;
     ladderPanelRows(beaten, app.ladderRung).forEach((row, i) => {
       const col = i % 5;
       const rowIdx = Math.floor(i / 5);
       const x = rx + 20 + col * 112;
-      const y = 492 + rowIdx * 30;
+      const y = 528 + rowIdx * 26;
       const mark = row.state === 'beaten' ? '✓' : row.state === 'here' ? '▶' : row.state === 'next' ? '▷' : '·';
       const color = row.state === 'beaten' ? '#57a773' : row.state === 'here' ? PALETTE.gold : row.state === 'next' ? CREAM : PALETTE.muted;
       text(ctx, `${mark} ${row.fighter.name}`, x, y, 12.5, color, 'left', row.state === 'here' ? 900 : 600);
@@ -533,24 +855,27 @@ export function drawEnd(ctx, app, t) {
         ? `YOU ARE HERE: RUNG ${app.ladderRung} CLEARED — NEXT RIVAL: ${nextRivalName(app.ladderRung)}`
         : 'YOU ARE HERE: THE TOP — LADDER CLIMBED')
       : `YOU ARE HERE: RUNG ${app.ladderRung} OF 10 — ${FIGHTERS.find((f) => f.id === LADDER[app.ladderRung - 1].fighterId).name} STILL HOLDS IT`;
-    text(ctx, hereLine, rx + 20, 546, 12, CREAM, 'left', 700);
+    text(ctx, hereLine, rx + 20, 578, 12, CREAM, 'left', 700);
   } else {
-    text(ctx, 'TITLE LADDER', rx + 20, 466, 14, PALETTE.gold, 'left', 900);
-    text(ctx, 'VERSUS MODE — NO LADDER PROGRESS. THE LADDER WAITS ON THE MENU.', rx + 20, 496, 13, PALETTE.muted, 'left', 600);
-    text(ctx, `TRIALS CLEARED THIS SESSION: ${app.trialsClearedSession} OF ${TRIALS.length}`, rx + 20, 524, 13, CREAM, 'left', 700);
+    text(ctx, 'TITLE LADDER', rx + 20, 504, 14, PALETTE.gold, 'left', 900);
+    text(ctx, 'VERSUS MODE — NO LADDER PROGRESS. THE LADDER WAITS ON THE MENU.', rx + 20, 534, 13, PALETTE.muted, 'left', 600);
+    text(ctx, `TRIALS CLEARED THIS SESSION: ${app.trialsClearedSession} OF ${TRIALS.length}`, rx + 20, 560, 13, CREAM, 'left', 700);
   }
-  // Buttons along the bottom, over the ruler.
+  // The ruler above the buttons, the buttons centred under the card.
+  drawRuler(ctx, 618);
   const buttons = [];
-  let bx = 40;
+  const specs = [];
   if (app.mode === 'ladder' && end.winnerIsP1 && app.ladderRung < 10) {
-    buttons.push({ ...button(ctx, bx, 600, 210, 46, 'NEXT RUNG [ENTER]', true), action: 'next-rung' });
-    bx += 224;
+    specs.push({ w: 210, label: 'NEXT RUNG [ENTER]', primary: true, action: 'next-rung' });
   }
-  buttons.push({ ...button(ctx, bx, 600, 170, 46, 'REMATCH', app.mode !== 'ladder'), action: 'rematch' });
-  bx += 184;
-  buttons.push({ ...button(ctx, bx, 600, 190, 46, 'NEW FIGHTERS', false), action: 'fighters' });
-  bx += 204;
-  buttons.push({ ...button(ctx, bx, 600, 130, 46, 'MENU', false), action: 'menu' });
-  drawRuler(ctx);
+  specs.push({ w: 170, label: 'REMATCH', primary: app.mode !== 'ladder', action: 'rematch' });
+  specs.push({ w: 190, label: 'NEW FIGHTERS', primary: false, action: 'fighters' });
+  specs.push({ w: 130, label: 'MENU', primary: false, action: 'menu' });
+  const totalW = specs.reduce((a, s) => a + s.w, 0) + (specs.length - 1) * 14;
+  let bx = (FIELD.width - totalW) / 2;
+  for (const s of specs) {
+    buttons.push({ ...button(ctx, bx, 652, s.w, 44, s.label, s.primary), action: s.action });
+    bx += s.w + 14;
+  }
   return { buttons };
 }

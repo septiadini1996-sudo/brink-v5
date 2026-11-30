@@ -5,14 +5,18 @@
 // freezes it, and lets the page settle. The four frames tell the whole
 // game: the cover is a TITLE LADDER fight at rung 8 of 10 with the
 // champion one hit from launching the rhino off the edge; select shows
-// two fresh picks with their real move tables; block shows the strain
-// system one blow from GUARD BREAK; end plays a complete ladder match
-// to its real result card.
+// two fresh picks with their real move tables and fold notes; the
+// training frame freezes a blocked heavy inside the training room,
+// hit boxes drawn, the dummy's strain one blow from GUARD BREAK; end
+// plays a complete ladder match to its real result card.
 
-import { BRIDGE, makeRng } from './config.js';
+import { BRIDGE, makeRng, r1 } from './config.js';
 import { FIGHTERS, fighterById, fighterIndex } from './fighters.js';
-import { moveByKey } from './moves.js';
+import { moveByKey, onBlock, predictedLaunchM } from './moves.js';
 import { makeMatch, applyHit, stepMatch } from './combat.js';
+import { hitstopFrames } from './launch-physics.js';
+import { edgeDistanceM } from './physics.js';
+import { createTrainingState } from './training.js';
 import { shotPilotIntent } from './ai.js';
 import { blankIntent } from './input.js';
 import { settleStaged } from './main.js';
@@ -20,9 +24,9 @@ import { settleStaged } from './main.js';
 /** The cover's principals: the dragon champion and the rhino wall. */
 const COVER_P1 = 'kaito';
 const COVER_P2 = 'bruno';
-/** The block frame's principals: the crane's pressure, the tortoise's guard. */
-const BLOCK_P1 = 'jin';
-const BLOCK_P2 = 'petra';
+/** The training frame's principals: the ram studies, the tortoise guards. */
+const TRAIN_P1 = 'orin';
+const TRAIN_P2 = 'petra';
 /** The select frame's picks: the ram and the rhino, mid-roster. */
 const SELECT_P1 = 'orin';
 const SELECT_P2 = 'bruno';
@@ -42,7 +46,7 @@ export function stageShot(app, name, seed) {
     return true;
   }
   if (name === 'cover') return stageCover(app, seed);
-  if (name === 'block') return stageBlock(app, seed);
+  if (name === 'training') return stageTraining(app, seed);
   if (name === 'end') return stageEnd(app, seed);
   return false;
 }
@@ -97,45 +101,100 @@ function stageCover(app, seed) {
   match.p1.attackHasHit = true;
   match.superFlash = { name: match.p1.def.name, moveName: sup.name, t: 50 };
   match.sparks.push({ x: match.p2.body.x - 155, y: match.p2.body.y - 180, forceN: sup.forceN, t: 8 });
+  // The cover's explainer strip (render.js draws it in place of the
+  // live furniture): every string computed from this staged match —
+  // the edge the rhino stands on, the super's own frame data, the
+  // blows the log recorded.
+  app.hideLog = true;
+  const ob = onBlock(sup);
+  const edge = edgeDistanceM(match.p2.body);
+  const blows = match.p1.stats.hits + match.p2.stats.hits;
+  app.coverStory = {
+    chips: [
+      { label: `RUNG ${app.ladderRung} OF 10`, fill: '#c2501e' },
+      { label: `HIT-STOP ${hitstopFrames(sup.forceN)} F`, fill: '#1b2440' },
+      { label: `${ob.frames} ON BLOCK`, fill: ob.status === 'SAFE' ? '#2f7d4f' : '#a33327' },
+    ],
+    readHead: `${match.p2.def.name} AT ${Math.round(match.p2.damagePct)}% — ONE HIT FROM THE EDGE`,
+    readLines: [
+      `${r1(edge)} M OF DECK BEHIND HIM — THE EAST LIP`,
+      `${sup.name.toUpperCase()} FLIES HIM ~${predictedLaunchM(sup, match.p2.def, match.p2.damagePct)} M AT ${Math.round(match.p2.damagePct)}%`,
+    ],
+    comboHead: `${blows} BLOWS TRADED — ${Math.round(match.p2.damagePct)}% ON ${match.p2.def.name}`,
+    comboLines: [match.log[0], match.log[2] ?? match.log[1]].filter(Boolean),
+    frameHead: `${sup.name.toUpperCase()} — THE SUPER`,
+    frameLines: [
+      `STARTUP ${sup.startup} · ACTIVE ${sup.active} · RECOVERY ${sup.recovery}`,
+      `HIT-STOP ${hitstopFrames(sup.forceN)} F · ${ob.frames} ON BLOCK · METER 100%`,
+    ],
+  };
   return true;
 }
 
 /**
- * The block frame: JIN's pressure has PETRA's guard at 92% strain,
- * backed to the west edge — the next blocked blow shatters it. Frozen
- * mid-pressure with the block flash up, so the frame teaches the
- * strain system in one read.
+ * The training frame: ORIN studies PETRA in the room, dummy set to
+ * BLOCK. The story is real engine work — the dummy landed one clean
+ * jab (its fold has begun), the ram's four blocked heavies built the
+ * tortoise's strain to 89% and folded 11 of his 14 creases — and the
+ * frame freezes on the fifth heavy's first active frame, hit box
+ * overlapping the dummy's hurt box, BLOCKED! up. The press log is
+ * the session the frame claims: eight presses on the training clock,
+ * the last of them this very blow.
  */
-function stageBlock(app, seed) {
-  app.mode = 'versus';
+function stageTraining(app, seed) {
+  app.mode = 'training';
   app.screen = 'fight';
-  const match = freeze(makeMatch(BLOCK_P1, BLOCK_P2, makeRng(seed)));
+  const match = freeze(makeMatch(TRAIN_P1, TRAIN_P2, makeRng(seed)));
   app.match = match;
-  match.timerFrames = 57 * 60;
-  match.p1.body.x = 395;
-  match.p2.body.x = 185;
+  match.timerFrames = Number.POSITIVE_INFINITY;
+  match.p1.body.x = 470;
+  match.p2.body.x = 574;
   match.p1.facing = 1;
   match.p2.facing = -1;
-  // Real blocked blows build the strain to the brink: a varied
-  // pressure string (HEAVY, SPECIAL, REACH, HEAVY) sums to 92.8%
-  // strain — the pips floor it to 9 of 10, the number prints 92%.
+  // The dummy's one clean blow: a jab that starts its fold.
+  applyHit(match, match.p2, match.p1, moveByKey(match.p2.def, 'LIGHT'));
+  // The ram's pressure: four heavies into the guard. Strain 89.6%,
+  // four landed blows on the attacker's ledger — fold 80%.
   const heavy = moveByKey(match.p1.def, 'HEAVY');
-  for (const key of ['HEAVY', 'SPECIAL', 'REACH', 'HEAVY']) {
+  for (let i = 0; i < 4; i += 1) {
     match.p2.blocking = true;
     match.p2.state = 'block';
-    applyHit(match, match.p1, match.p2, moveByKey(match.p1.def, key));
+    applyHit(match, match.p1, match.p2, heavy);
   }
   match.floaters.length = 0;
   match.p2.blocking = true;
   match.p2.state = 'block';
-  match.p1.meter = 64;
-  // JIN frozen mid-swing: the blow that is about to test the guard.
+  match.p2.body.x = 574;
+  match.p2.body.vx = 0;
+  match.p1.body.x = 470;
+  match.p1.body.vx = 0;
+  match.p1.body.vy = 0;
+  match.p1.body.onGround = true;
+  // The training session state: dummy on BLOCK, the press log of the
+  // session, the frozen blow as the frame-data subject.
+  const state = createTrainingState('block');
+  state.frame = 300;
+  state.presses = [
+    { label: 'LIGHT', frame: 32 },
+    { label: '▼+HEAVY', frame: 68 },
+    { label: 'LIGHT', frame: 111 },
+    { label: 'SWEEP', frame: 148 },
+    { label: 'HEAVY', frame: 182 },
+    { label: 'REACH', frame: 229 },
+    { label: 'LIGHT', frame: 266 },
+    { label: 'HEAVY', frame: 294 },
+  ];
+  state.lastMove = heavy;
+  state.lastAttack = heavy;
+  app.training = state;
+  // ORIN frozen mid-swing: the fifth heavy, one frame into active —
+  // the frame bar's playhead sits in the red, where the hit box lives.
   match.p1.state = 'attack';
-  match.p1.stateT = heavy.active + heavy.recovery;
+  match.p1.stateT = heavy.active + heavy.recovery - 1;
   match.p1.attack = heavy;
   match.p1.attackHasHit = true;
   match.blockFlash = { forceN: heavy.forceN, moveName: heavy.name, t: 26 };
-  match.sparks.push({ x: 300, y: match.p2.body.y - 170, forceN: 120, t: 8 });
+  match.sparks.push({ x: 520, y: match.p2.body.y - 170, forceN: 120, t: 8 });
   return true;
 }
 

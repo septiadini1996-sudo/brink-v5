@@ -79,7 +79,7 @@ export function ribbon(ctx, cx, y, label, size = 15) {
 }
 
 /** One round-win star: filled gold when the round is won, hollow otherwise. */
-function roundStar(ctx, cx, cy, won, color) {
+export function roundStar(ctx, cx, cy, won, color) {
   ctx.beginPath();
   for (let i = 0; i < 10; i += 1) {
     const r = i % 2 === 0 ? 9 : 4;
@@ -157,7 +157,7 @@ function strainPips(ctx, x, y, w, f, alignRight) {
  * health bar with its jagged damage edge, the DAMAGE % number, and the
  * STRAIN + OVERDRIVE meters under it.
  */
-function healthCorner(ctx, x, y, w, f, tag, alignRight) {
+export function healthCorner(ctx, x, y, w, f, tag, alignRight) {
   // Portrait chip: a dark square with the beast's head folded inside.
   const chipX = alignRight ? x + w - 46 : x;
   ctx.fillStyle = INK;
@@ -305,13 +305,16 @@ export function drawHUD(ctx, match, ui) {
     giantText(ctx, `${c.count} HIT COMBO`, 640, 276, 70, PALETTE.gold);
     giantText(ctx, `${c.damage}% COMBO DAMAGE · ${who}`, 640, 320, 29, CREAM);
   }
-  // Fight log, bottom left.
-  panel(ctx, 16, 512, 430, 150, 'rgba(20,16,29,0.88)');
-  text(ctx, 'FIGHT LOG — EVERY BLOW, NUMBERED', 32, 536, 13, PALETTE.gold, 'left', 800);
-  match.log.forEach((line, i) => {
-    text(ctx, line, 32, 562 + i * 21, 13.5, i === 0 ? PALETTE.text : PALETTE.muted, 'left', i === 0 ? 700 : 600);
-  });
-  if (match.log.length === 0) text(ctx, 'No blows yet — first hit writes here.', 32, 562, 14, PALETTE.muted, 'left', 600);
+  // Fight log, bottom left. (The cover's staged frame hides it: its
+  // three explainer panels carry the same blows in the open.)
+  if (!(ui && ui.hideLog)) {
+    panel(ctx, 16, 512, 430, 150, 'rgba(20,16,29,0.88)');
+    text(ctx, 'FIGHT LOG — EVERY BLOW, NUMBERED', 32, 536, 13, PALETTE.gold, 'left', 800);
+    match.log.forEach((line, i) => {
+      text(ctx, line, 32, 562 + i * 21, 13.5, i === 0 ? PALETTE.text : PALETTE.muted, 'left', i === 0 ? 700 : 600);
+    });
+    if (match.log.length === 0) text(ctx, 'No blows yet — first hit writes here.', 32, 562, 14, PALETTE.muted, 'left', 600);
+  }
   // The live trial panel, bottom right, in trials mode.
   if (ui && ui.mode === 'trials' && ui.trial) {
     panel(ctx, 850, 512, 414, 150, 'rgba(20,16,29,0.9)');

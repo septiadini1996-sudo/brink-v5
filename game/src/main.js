@@ -14,7 +14,8 @@ import { cpuIntent, cpuLevelById } from './ai.js';
 import { LADDER } from './ladder.js';
 import { TRIALS, createTrialRun, driveTrials } from './trials.js';
 import { loadUnlocks, unlockFighter, isLocked, LOCKED_RUNG } from './unlocks.js';
-import { drawMenu, drawSelect, drawVersus, drawFight, drawEnd, ARENAS } from './render.js';
+import { drawMenu, drawSelect, drawVersus, drawFight, drawTrainingRoom, drawEnd, ARENAS } from './render.js';
+import { createTrainingState, dummyIntent, recordPresses, cycleDummyMode, resetTrainingRound } from './training.js';
 import { stageShot } from './shots.js';
 import { unlockAudio, sfxHit, sfxBlock, sfxSelect, sfxRoundEnd, sfxTrialComplete } from './audio.js';
 
@@ -36,6 +37,10 @@ export const app = {
   versusT: 0,
   match: null,
   endData: null,
+  training: null,
+  shotName: null,
+  hideLog: false,
+  coverStory: null,
   trial: null,
   trialIdx: 0,
   trialsClearedSession: 0,
@@ -60,7 +65,12 @@ export function startMatch() {
     app.trial = createTrialRun(trial);
     p2def = fighterById('bruno');
   }
+  if (app.mode === 'training') {
+    // A fresh room: dummy on BLOCK, an empty press log, no clock.
+    app.training = createTrainingState('block');
+  }
   app.match = makeMatch(p1def.id, p2def.id, makeRng((Math.random() * 1e9) | 0));
+  if (app.mode === 'training') app.match.timerFrames = Number.POSITIVE_INFINITY;
   app.lastHitSeq = 0;
   app.screen = 'fight';
   kb.p1.clear();
@@ -133,6 +143,20 @@ function updateMatch(i1, i2) {
     app.lastBlockT = match.blockFlash.t;
     sfxBlock();
   }
+  if (app.mode === 'training' && app.training) {
+    // The room never ends: a finished round resets in place, and the
+    // press log + last-move record feed the room's panels.
+    recordPresses(app.training, i1);
+    if (match.p1.attack && match.p1.attack !== app.training.lastAttack) {
+      app.training.lastMove = match.p1.attack;
+      app.training.lastAttack = match.p1.attack;
+    }
+    if (!match.p1.attack) app.training.lastAttack = null;
+    if (match.phase === 'roundEnd' || match.phase === 'matchEnd') {
+      resetTrainingRound(match);
+      return;
+    }
+  }
   if (app.mode === 'trials' && app.trial) {
     if (driveTrials(app, match) === 'complete') sfxTrialComplete();
   }
@@ -167,6 +191,7 @@ function liveIntents() {
   let i2;
   if (app.mode === 'versus') i2 = kb.p2.read();
   else if (app.mode === 'trials') i2 = blankIntent(); // the dummy stands
+  else if (app.mode === 'training') i2 = app.training ? dummyIntent(app.training, app.match) : blankIntent();
   else i2 = cpuFor('p2');
   return [i1, i2];
 }
@@ -274,13 +299,13 @@ canvas.addEventListener('pointerdown', (e) => {
   }
   if (app.screen === 'select') {
     // Clicking either fighter panel confirms the picks.
-    if ((p.x < 404 || p.x > 876) && p.y >= 84 && p.y <= 480) { toVersus(); return; }
+    if ((p.x < 404 || p.x > 876) && p.y >= 84 && p.y <= 464) { toVersus(); return; }
     FIGHTERS.forEach((def, i) => {
       const col = i % 3;
       const row = Math.floor(i / 3);
       const x = 424 + col * 148;
-      const y = 84 + row * 90;
-      if (p.x >= x && p.x <= x + 136 && p.y >= y && p.y <= y + 82) {
+      const y = 84 + row * 86;
+      if (p.x >= x && p.x <= x + 136 && p.y >= y && p.y <= y + 78) {
         if (isLocked(app.unlocks, def.id)) return;
         if (p.x < 640) app.sel.p1 = i; else app.sel.p2 = i;
       }
@@ -298,6 +323,11 @@ canvas.addEventListener('pointercancel', releasePointer);
 window.addEventListener('keydown', (e) => {
   unlockAudio();
   if (app.screen === 'fight') {
+    if (app.mode === 'training' && e.code === 'Tab') {
+      if (app.training) cycleDummyMode(app.training);
+      e.preventDefault();
+      return;
+    }
     if (kb.p1.onKeyDown(e.code) || kb.p2.onKeyDown(e.code)) e.preventDefault();
     return;
   }
@@ -322,7 +352,10 @@ function draw(t) {
   if (app.screen === 'menu') out = drawMenu(ctx, app, t);
   else if (app.screen === 'select') out = drawSelect(ctx, app, t);
   else if (app.screen === 'versus') out = drawVersus(ctx, app, t);
-  else if (app.screen === 'fight') drawFight(ctx, app, t);
+  else if (app.screen === 'fight') {
+    if (app.mode === 'training' && app.training) drawTrainingRoom(ctx, app, t);
+    else drawFight(ctx, app, t);
+  }
   else if (app.screen === 'end') out = drawEnd(ctx, app, t);
   app.buttons = out.buttons ?? [];
 }
@@ -348,6 +381,7 @@ function frame(ts) {
 const params = new URLSearchParams(location.search);
 const shotName = params.get('shot');
 if (shotName) {
+  app.shotName = shotName;
   const seed = Number(params.get('seed') ?? 7) || 7;
   const ok = stageShot(app, shotName, seed);
   let drawn = 0;

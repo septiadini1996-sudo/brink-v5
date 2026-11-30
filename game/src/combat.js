@@ -179,7 +179,7 @@ function counterWindowOpen(f) {
 }
 
 /** A fighter's personal throw gate: wider under OKTO's LONG POLE rule. */
-function throwRangeCm(f) {
+export function throwRangeCm(f) {
   return THROW_RANGE_CM + (f.def.rule && f.def.rule.id === 'longpole' ? 14 : 0);
 }
 

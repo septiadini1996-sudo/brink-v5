@@ -22,7 +22,11 @@
  * velocity, reachCm is arm + weapon reach in centimetres (1 cm = 1 px
  * at this scale), frameScale multiplies startup and recovery frames
  * (below 1 = quicker). `beast` names the origami creature the renderer
- * folds for this fighter (origami.js).
+ * folds for this fighter (origami.js). `fold` is the beast's fold
+ * note: how the paper creature is made — its creases (always mountain
+ * + valley), the fold steps the pattern takes, and its difficulty.
+ * The select screen prints it and the training room's FOLD meter
+ * fills against its crease count, so the note is data, not flavour.
  */
 export const FIGHTERS = [
   {
@@ -31,6 +35,7 @@ export const FIGHTERS = [
     color: '#e5534b', dark: '#8e2f2a', accent: '#f2c94c',
     blurb: 'Slow, heavy, hits like a crane hook.',
     build: 'heavy', beast: 'bull',
+    fold: { creases: 12, mountain: 5, valley: 7, steps: 9, difficulty: 'MEDIUM' },
     rule: { id: 'ballast', name: 'BALLAST', text: 'Guard strain taken −25%' },
   },
   {
@@ -39,6 +44,7 @@ export const FIGHTERS = [
     color: '#3fc1c9', dark: '#1d6f76', accent: '#f5efe0',
     blurb: 'Fast, light, floats — and flies far.',
     build: 'slim', beast: 'crane',
+    fold: { creases: 16, mountain: 7, valley: 9, steps: 13, difficulty: 'HARD' },
     rule: { id: 'tailwind', name: 'TAILWIND', text: 'OVERDRIVE gain +30%' },
   },
   {
@@ -47,6 +53,7 @@ export const FIGHTERS = [
     color: '#f2994a', dark: '#8a4d16', accent: '#3fc1c9',
     blurb: 'The anvil. Almost impossible to launch.',
     build: 'brute', beast: 'rhino',
+    fold: { creases: 11, mountain: 5, valley: 6, steps: 8, difficulty: 'MEDIUM' },
     rule: { id: 'anvil', name: 'ANVIL', text: 'Launch velocity taken −12%' },
   },
   {
@@ -55,6 +62,7 @@ export const FIGHTERS = [
     color: '#9b7ede', dark: '#543d8f', accent: '#f2c94c',
     blurb: 'Quick slashes, long dancer\'s reach.',
     build: 'dancer', beast: 'fox',
+    fold: { creases: 13, mountain: 6, valley: 7, steps: 10, difficulty: 'MEDIUM' },
     rule: { id: 'riposte', name: 'RIPOSTE', text: 'Counter window +4 frames' },
   },
   {
@@ -63,6 +71,7 @@ export const FIGHTERS = [
     color: '#57a773', dark: '#2f5d3a', accent: '#f5efe0',
     blurb: 'A ferryman\'s pole: the longest reach here.',
     build: 'pole', beast: 'heron',
+    fold: { creases: 15, mountain: 6, valley: 9, steps: 12, difficulty: 'HARD' },
     rule: { id: 'longpole', name: 'LONG POLE', text: 'Throw range +14 cm' },
   },
   {
@@ -71,6 +80,7 @@ export const FIGHTERS = [
     color: '#d94f70', dark: '#7e2742', accent: '#f2c94c',
     blurb: 'Fastest feet on the gorge. Falls farthest.',
     build: 'acrobat', beast: 'hare',
+    fold: { creases: 10, mountain: 4, valley: 6, steps: 8, difficulty: 'EASY' },
     rule: { id: 'momentum', name: 'MOMENTUM', text: 'Dash attacks +3% damage' },
   },
   {
@@ -79,6 +89,7 @@ export const FIGHTERS = [
     color: '#8d99ae', dark: '#4a5568', accent: '#e5534b',
     blurb: 'Cut from the cliff itself. Barely launches.',
     build: 'stocky', beast: 'tortoise',
+    fold: { creases: 9, mountain: 4, valley: 5, steps: 7, difficulty: 'EASY' },
     rule: { id: 'bedrock', name: 'BEDROCK', text: 'Takes no chip damage' },
   },
   {
@@ -87,6 +98,7 @@ export const FIGHTERS = [
     color: '#4b7de5', dark: '#27407e', accent: '#f2c94c',
     blurb: 'The ladder\'s champion. Every move flows.',
     build: 'tall', beast: 'dragon',
+    fold: { creases: 21, mountain: 9, valley: 12, steps: 17, difficulty: 'MASTER' },
     rule: { id: 'tempest', name: 'TEMPEST', text: 'Air strikes +15% force' },
   },
   {
@@ -95,6 +107,7 @@ export const FIGHTERS = [
     color: '#e0b33c', dark: '#7a5c14', accent: '#f5efe0',
     blurb: 'Swings the chapel bell\'s clapper. Hits harder hurt.',
     build: 'bell', beast: 'ram',
+    fold: { creases: 14, mountain: 6, valley: 8, steps: 11, difficulty: 'HARD' },
     rule: { id: 'secondwind', name: 'SECOND WIND', text: 'Past 50% damage, his hits deal +20%' },
   },
   {
@@ -103,6 +116,7 @@ export const FIGHTERS = [
     color: '#ef8354', dark: '#8a4526', accent: '#3fc1c9',
     blurb: 'Stitches sails — and guards. Blocking feeds her meter.',
     build: 'sail', beast: 'moth',
+    fold: { creases: 12, mountain: 5, valley: 7, steps: 9, difficulty: 'MEDIUM' },
     rule: { id: 'patchwork', name: 'PATCHWORK', text: 'Blocking also restores +6 meter' },
   },
   {
@@ -111,6 +125,7 @@ export const FIGHTERS = [
     color: '#9c6644', dark: '#5d3a22', accent: '#f2c94c',
     blurb: 'Built the bridge. A thrown mason lands close.',
     build: 'mason', beast: 'boar',
+    fold: { creases: 11, mountain: 5, valley: 6, steps: 8, difficulty: 'MEDIUM' },
     rule: { id: 'counterweight', name: 'COUNTERWEIGHT', text: 'Throws against him fly 25% shorter' },
   },
   {
@@ -119,6 +134,7 @@ export const FIGHTERS = [
     color: '#7209b7', dark: '#3d0666', accent: '#8be9d9',
     blurb: 'Casts her net at night. Drifts twice as fast mid-air.',
     build: 'wraith', beast: 'owl',
+    fold: { creases: 13, mountain: 5, valley: 8, steps: 10, difficulty: 'MEDIUM' },
     rule: { id: 'slipstream', name: 'SLIPSTREAM', text: 'Drifts twice as fast mid-air' },
   },
 ];
