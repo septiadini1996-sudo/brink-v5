@@ -82,6 +82,13 @@ export const PALETTE = {
 
 export const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
 
+/**
+ * The headline face: a condensed black grotesque — the poster type
+ * of the bracket's champions. Falls back to the system sans where
+ * the condensed face is not installed; the weight carries the read.
+ */
+export const FONT_HEAD = '"Noto Sans Condensed", "Arial Narrow", "Liberation Sans Narrow", system-ui, sans-serif';
+
 /** Deterministic RNG (mulberry32): the same seed always gives the same match. */
 export function makeRng(seed) {
   let a = seed >>> 0;

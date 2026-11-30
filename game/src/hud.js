@@ -10,7 +10,7 @@
 // printed beside them) and OVERDRIVE (how close the super is to
 // armed, as a gold bar with its %).
 
-import { FIELD, PALETTE, FONT, clamp, r1 } from './config.js';
+import { FIELD, PALETTE, FONT, FONT_HEAD, clamp, r1 } from './config.js';
 import { healthPct } from './launch-physics.js';
 import { edgeDistanceM } from './physics.js';
 import { timerSeconds } from './combat.js';
@@ -32,26 +32,52 @@ export function text(ctx, str, x, y, size, color = PALETTE.text, align = 'left',
   ctx.fillText(str, x, y);
 }
 
-/** A dark navy panel with a thin paper edge — the screens' furniture. */
-export function panel(ctx, x, y, w, h, fill = 'rgba(20,16,29,0.92)', edge = PALETTE.panelEdge) {
-  ctx.fillStyle = fill;
-  ctx.strokeStyle = edge;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, 10);
-  ctx.fill();
-  ctx.stroke();
+/** Headline text: the condensed black face of the poster lines. */
+export function textH(ctx, str, x, y, size, color = PALETTE.text, align = 'left', weight = 900) {
+  ctx.fillStyle = color;
+  ctx.font = `${weight} ${size}px ${FONT_HEAD}`;
+  ctx.textAlign = align;
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillText(str, x, y);
 }
 
-/** A cream paper panel with dark ink text — the other half of the furniture. */
-export function creamPanel(ctx, x, y, w, h) {
-  ctx.fillStyle = CREAM;
-  ctx.strokeStyle = 'rgba(20,16,29,0.55)';
-  ctx.lineWidth = 2;
+/**
+ * A dark navy panel — the screens' furniture. Square corners and a
+ * hard offset shadow, like a paper card laid on the desk: the form
+ * the bracket's champions print theirs in.
+ */
+export function panel(ctx, x, y, w, h, fill = 'rgba(20,16,29,0.92)', edge = PALETTE.panelEdge) {
+  ctx.save();
+  ctx.shadowColor = 'rgba(8,5,12,0.42)';
+  ctx.shadowOffsetX = 3;
+  ctx.shadowOffsetY = 5;
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = fill;
   ctx.beginPath();
-  ctx.roundRect(x, y, w, h, 8);
+  ctx.roundRect(x, y, w, h, 3);
   ctx.fill();
-  ctx.stroke();
+  ctx.restore();
+  if (edge) {
+    ctx.strokeStyle = edge;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 3);
+    ctx.stroke();
+  }
+}
+
+/** A cream paper card with dark ink text — the other half of the furniture. */
+export function creamPanel(ctx, x, y, w, h) {
+  ctx.save();
+  ctx.shadowColor = 'rgba(8,5,12,0.42)';
+  ctx.shadowOffsetX = 3;
+  ctx.shadowOffsetY = 5;
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = CREAM;
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, 3);
+  ctx.fill();
+  ctx.restore();
 }
 
 /**
@@ -99,20 +125,26 @@ export function roundStar(ctx, cx, cy, won, color) {
   }
 }
 
-/** Giant poster text for the callouts: italic-sheared, outlined, shadowed. */
-export function giantText(ctx, str, x, y, size, color) {
+/**
+ * Giant poster text for the callouts: condensed black, a whisper of
+ * shear, a thick outline and a HARD offset shadow in the outline
+ * colour — the poster lettering of the bracket's champions.
+ * `outline` tints both the stroke and the shadow (steel blue for
+ * the training room's lines, ink elsewhere).
+ */
+export function giantText(ctx, str, x, y, size, color, outline = 'rgba(16,10,20,0.95)') {
   ctx.save();
   ctx.translate(x, y);
-  ctx.transform(1, 0, -0.08, 1, 0, 0);
-  ctx.font = `900 ${size}px ${FONT}`;
+  ctx.transform(1, 0, -0.05, 1, 0, 0);
+  ctx.font = `900 ${size}px ${FONT_HEAD}`;
   ctx.textAlign = 'center';
-  ctx.shadowColor = 'rgba(10,6,12,0.55)';
-  ctx.shadowOffsetY = size / 14;
-  ctx.shadowBlur = 0;
-  ctx.lineWidth = Math.max(7, size / 8);
-  ctx.strokeStyle = 'rgba(16,10,20,0.95)';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = outline;
+  ctx.fillText(str, size * 0.05, size * 0.06);
+  ctx.lineWidth = Math.max(7, size / 7.5);
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = outline;
   ctx.strokeText(str, 0, 0);
-  ctx.shadowColor = 'transparent';
   ctx.fillStyle = color;
   ctx.fillText(str, 0, 0);
   ctx.restore();
@@ -161,52 +193,59 @@ export function healthCorner(ctx, x, y, w, f, tag, alignRight) {
   // Portrait chip: a dark square with the beast's head folded inside.
   const chipX = alignRight ? x + w - 46 : x;
   ctx.fillStyle = INK;
-  ctx.beginPath(); ctx.roundRect(chipX, y - 30, 46, 46, 6); ctx.fill();
+  ctx.beginPath(); ctx.roundRect(chipX, y - 30, 46, 46, 3); ctx.fill();
   ctx.strokeStyle = f.def.color;
   ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.roundRect(chipX, y - 30, 46, 46, 6); ctx.stroke();
+  ctx.beginPath(); ctx.roundRect(chipX, y - 30, 46, 46, 3); ctx.stroke();
   drawOrigamiPortrait(ctx, f.def, chipX + 23, y - 7, 0.38);
   // Cream name banner next to the chip.
   const nameX = alignRight ? x : x + 54;
   const nameW = w - 54;
   ctx.fillStyle = CREAM;
-  ctx.beginPath(); ctx.roundRect(nameX, y - 30, nameW, 26, 4); ctx.fill();
-  text(ctx, f.def.name, alignRight ? nameX + nameW - 10 : nameX + 10, y - 11, 17, INK, alignRight ? 'right' : 'left', 900);
+  ctx.beginPath(); ctx.roundRect(nameX, y - 30, nameW, 26, 2); ctx.fill();
+  textH(ctx, f.def.name, alignRight ? nameX + nameW - 10 : nameX + 10, y - 10, 19, INK, alignRight ? 'right' : 'left', 900);
   text(ctx, tag, alignRight ? nameX + 10 : nameX + nameW - 10, y - 11, 11, 'rgba(20,16,29,0.6)', alignRight ? 'left' : 'right', 800);
-  // The health bar: navy track, the fighter's colour as fill, and a
-  // jagged white tear where the damage bites.
+  // The health bar: a thick framed bar — navy track, the fighter's
+  // colour as fill with a lit top edge, and a jagged white tear
+  // where the damage bites.
   const hp = healthPct(f.damagePct);
   ctx.fillStyle = '#0d0912';
-  ctx.beginPath(); ctx.roundRect(x, y + 4, w, 26, 5); ctx.fill();
+  ctx.fillRect(x, y + 4, w, 30);
+  ctx.strokeStyle = 'rgba(10,6,14,0.9)';
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(x, y + 4, w, 30);
   const fillW = Math.max(0, (w * hp) / 100);
   if (fillW > 2) {
     const fx = alignRight ? x + w - fillW : x;
-    const grad = ctx.createLinearGradient(fx, 0, fx + fillW, 0);
+    const grad = ctx.createLinearGradient(0, y + 4, 0, y + 34);
     grad.addColorStop(0, f.def.color);
     grad.addColorStop(1, f.def.dark);
-    ctx.fillStyle = alignRight ? grad : grad;
-    ctx.beginPath();
+    ctx.fillStyle = grad;
     const jag = alignRight ? fx : fx + fillW;
+    ctx.beginPath();
     ctx.moveTo(fx, y + 6);
     ctx.lineTo(fx + fillW, y + 6);
-    ctx.lineTo(fx + fillW, y + 28);
-    ctx.lineTo(fx, y + 28);
+    ctx.lineTo(fx + fillW, y + 32);
+    ctx.lineTo(fx, y + 32);
     ctx.closePath();
     ctx.fill();
+    // The lit top edge of the fill.
+    ctx.fillStyle = 'rgba(255,250,235,0.35)';
+    ctx.fillRect(fx, y + 6, fillW, 3);
     // The tear: three white teeth at the damage boundary.
     ctx.fillStyle = CREAM;
     ctx.beginPath();
     const dir = alignRight ? -1 : 1;
     ctx.moveTo(jag, y + 6);
-    ctx.lineTo(jag + dir * 7, y + 13);
-    ctx.lineTo(jag, y + 17);
-    ctx.lineTo(jag + dir * 7, y + 22);
-    ctx.lineTo(jag, y + 28);
+    ctx.lineTo(jag + dir * 7, y + 14);
+    ctx.lineTo(jag, y + 19);
+    ctx.lineTo(jag + dir * 7, y + 25);
+    ctx.lineTo(jag, y + 32);
     ctx.closePath();
     ctx.fill();
   }
   // Damage % as the big number — the health bar IS the damage number.
-  text(ctx, `${Math.round(f.damagePct)}%`, alignRight ? x + w : x, y + 62, 34, f.damagePct >= 80 ? '#ff6b5e' : PALETTE.text, alignRight ? 'right' : 'left', 800);
+  textH(ctx, `${Math.round(f.damagePct)}%`, alignRight ? x + w : x, y + 64, 36, f.damagePct >= 80 ? '#ff6b5e' : PALETTE.text, alignRight ? 'right' : 'left', 900);
   text(ctx, 'DAMAGE', alignRight ? x + w - 82 : x + 82, y + 62, 13, PALETTE.muted, alignRight ? 'right' : 'left', 700);
   // Five square pips under the bar, filled with rounds won (of 2) and
   // the fighter's colour — the corner furniture of the paper style.
@@ -239,7 +278,7 @@ export function drawHUD(ctx, match, ui) {
   // Timer card: cream, with the seconds as a big ink numeral; the
   // round stars and the ROUND ribbon beneath it.
   creamPanel(ctx, 592, 6, 96, 62);
-  text(ctx, String(timerSeconds(match)), 640, 56, 42, INK, 'center', 900);
+  textH(ctx, String(timerSeconds(match)), 640, 57, 44, INK, 'center', 900);
   for (let i = 0; i < 2; i += 1) {
     roundStar(ctx, 606 - i * 25, 88, match.p1.roundsWon > i, match.p1.def.color);
     roundStar(ctx, 674 + i * 25, 88, match.p2.roundsWon > i, match.p2.def.color);

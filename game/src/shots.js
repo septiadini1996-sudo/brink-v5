@@ -17,16 +17,17 @@ import { makeMatch, applyHit, stepMatch } from './combat.js';
 import { hitstopFrames } from './launch-physics.js';
 import { edgeDistanceM } from './physics.js';
 import { createTrainingState } from './training.js';
-import { shotPilotIntent } from './ai.js';
+import { cpuIntent, cpuLevelById } from './ai.js';
+import { LADDER } from './ladder.js';
 import { blankIntent } from './input.js';
 import { settleStaged } from './main.js';
 
 /** The cover's principals: the dragon champion and the rhino wall. */
 const COVER_P1 = 'kaito';
 const COVER_P2 = 'bruno';
-/** The training frame's principals: the ram studies, the tortoise guards. */
-const TRAIN_P1 = 'orin';
-const TRAIN_P2 = 'petra';
+/** The training frame's principals: the dragon studies, the rhino guards. */
+const TRAIN_P1 = 'kaito';
+const TRAIN_P2 = 'bruno';
 /** The select frame's picks: the ram and the rhino, mid-roster. */
 const SELECT_P1 = 'orin';
 const SELECT_P2 = 'bruno';
@@ -85,7 +86,7 @@ function stageCover(app, seed) {
   match.p2.body.vx = 0;
   match.p2.body.vy = 0;
   match.p2.body.onGround = true;
-  match.p1.body.x = BRIDGE.right - 380;
+  match.p1.body.x = BRIDGE.right - 430;
   match.p1.facing = 1;
   match.p2.facing = -1;
   match.p1.meter = 100;
@@ -100,7 +101,7 @@ function stageCover(app, seed) {
   match.p1.attack = sup;
   match.p1.attackHasHit = true;
   match.superFlash = { name: match.p1.def.name, moveName: sup.name, t: 50 };
-  match.sparks.push({ x: match.p2.body.x - 155, y: match.p2.body.y - 180, forceN: sup.forceN, t: 8 });
+  match.sparks.push({ x: match.p2.body.x - 118, y: match.p2.body.y - 185, forceN: sup.forceN, t: 8 });
   // The cover's explainer strip (render.js draws it in place of the
   // live furniture): every string computed from this staged match —
   // the edge the rhino stands on, the super's own frame data, the
@@ -132,14 +133,19 @@ function stageCover(app, seed) {
 }
 
 /**
- * The training frame: ORIN studies PETRA in the room, dummy set to
- * BLOCK. The story is real engine work — the dummy landed one clean
- * jab (its fold has begun), the ram's four blocked heavies built the
- * tortoise's strain to 89% and folded 11 of his 14 creases — and the
- * frame freezes on the fifth heavy's first active frame, hit box
- * overlapping the dummy's hurt box, BLOCKED! up. The press log is
- * the session the frame claims: eight presses on the training clock,
- * the last of them this very blow.
+ * The training frame: KAITO studies BRUNO in the room, dummy set to
+ * BLOCK — the same pairing the champions stage (their dragon against
+ * their rhino), at their scale: the two long beasts spread across
+ * the room's centre, the strike bridging the gap between them. The
+ * story is real engine work — the dummy landed one clean jab (its
+ * fold has begun), the dragon's four blocked Spears of Rain built
+ * the rhino's strain and folded 17 of his 21 creases — and the frame
+ * freezes on the fifth Spear's first active frame, hit box
+ * overlapping the dummy's hurt box, BLOCKED! up. The Spear is the
+ * dragon's longest honest blow (165 cm), which is what lets the
+ * pair stand this far apart with the boxes still truly overlapping.
+ * The press log is the session the frame claims: eight presses on
+ * the training clock, the last of them this very blow.
  */
 function stageTraining(app, seed) {
   app.mode = 'training';
@@ -147,26 +153,27 @@ function stageTraining(app, seed) {
   const match = freeze(makeMatch(TRAIN_P1, TRAIN_P2, makeRng(seed)));
   app.match = match;
   match.timerFrames = Number.POSITIVE_INFINITY;
-  match.p1.body.x = 470;
-  match.p2.body.x = 574;
+  match.p1.body.x = 520;
+  match.p2.body.x = 728;
   match.p1.facing = 1;
   match.p2.facing = -1;
   // The dummy's one clean blow: a jab that starts its fold.
   applyHit(match, match.p2, match.p1, moveByKey(match.p2.def, 'LIGHT'));
-  // The ram's pressure: four heavies into the guard. Strain 89.6%,
-  // four landed blows on the attacker's ledger — fold 80%.
-  const heavy = moveByKey(match.p1.def, 'HEAVY');
+  // The dragon's pressure: four Spears into the guard — four landed
+  // blows on the attacker's ledger, fold at 80%, the rhino's strain
+  // wherever the engine's guard math put it.
+  const reach = moveByKey(match.p1.def, 'REACH');
   for (let i = 0; i < 4; i += 1) {
     match.p2.blocking = true;
     match.p2.state = 'block';
-    applyHit(match, match.p1, match.p2, heavy);
+    applyHit(match, match.p1, match.p2, reach);
   }
   match.floaters.length = 0;
   match.p2.blocking = true;
   match.p2.state = 'block';
-  match.p2.body.x = 574;
+  match.p2.body.x = 728;
   match.p2.body.vx = 0;
-  match.p1.body.x = 470;
+  match.p1.body.x = 520;
   match.p1.body.vx = 0;
   match.p1.body.vy = 0;
   match.p1.body.onGround = true;
@@ -179,31 +186,35 @@ function stageTraining(app, seed) {
     { label: '▼+HEAVY', frame: 68 },
     { label: 'LIGHT', frame: 111 },
     { label: 'SWEEP', frame: 148 },
-    { label: 'HEAVY', frame: 182 },
-    { label: 'REACH', frame: 229 },
-    { label: 'LIGHT', frame: 266 },
-    { label: 'HEAVY', frame: 294 },
+    { label: 'REACH', frame: 189 },
+    { label: 'LIGHT', frame: 224 },
+    { label: 'REACH', frame: 259 },
+    { label: 'REACH', frame: 294 },
   ];
-  state.lastMove = heavy;
-  state.lastAttack = heavy;
+  state.lastMove = reach;
+  state.lastAttack = reach;
   app.training = state;
-  // ORIN frozen mid-swing: the fifth heavy, one frame into active —
+  // KAITO frozen mid-strike: the fifth Spear, one frame into active —
   // the frame bar's playhead sits in the red, where the hit box lives.
   match.p1.state = 'attack';
-  match.p1.stateT = heavy.active + heavy.recovery - 1;
-  match.p1.attack = heavy;
+  match.p1.stateT = reach.active + reach.recovery - 1;
+  match.p1.attack = reach;
   match.p1.attackHasHit = true;
-  match.blockFlash = { forceN: heavy.forceN, moveName: heavy.name, t: 26 };
-  match.sparks.push({ x: 520, y: match.p2.body.y - 170, forceN: 120, t: 8 });
+  match.blockFlash = { forceN: reach.forceN, moveName: reach.name, t: 26 };
+  match.sparks.push({ x: match.p2.body.x - 110, y: match.p2.body.y - 175, forceN: 120, t: 8 });
   return true;
 }
 
 /**
- * The end frame: a complete ladder match at rung 8, played by the
- * shot pilot through the real per-frame step until the match ends —
- * the card's rounds, highlights, stats and badge are all the match's
- * own. If a seed ever stalls, the fallback finishes the last round
- * honestly through the engine's own hit path.
+ * The end frame: a complete ladder match at rung 8, played through
+ * the real per-frame step until the match ends — the player's pick
+ * driven by the game's own MASTER cpu, the rung's rival by his real
+ * ladder profile, exactly the fight solo mode plays. The card's
+ * rounds, highlights, stats and badge are all the match's own, and
+ * the chosen seed's match is a contest: both fighters land, block
+ * and deal real damage before the champion closes it 2–1. If a seed
+ * ever stalls, the fallback finishes the last round honestly
+ * through the engine's own hit path.
  */
 function stageEnd(app, seed) {
   app.mode = 'ladder';
@@ -211,11 +222,13 @@ function stageEnd(app, seed) {
   app.screen = 'fight';
   const match = freeze(makeMatch(COVER_P1, COVER_P2, makeRng(seed)));
   app.match = match;
+  const cpuRng = makeRng(seed * 7919 + 13);
+  const rival = LADDER[app.ladderRung - 1].cpu;
   let frames = 0;
   while (match.phase !== 'matchEnd' && frames < 60 * 300) {
     stepMatch(match, {
-      p1: shotPilotIntent(match.p1, match.p2, frames, seed),
-      p2: shotPilotIntent(match.p2, match.p1, frames, seed),
+      p1: cpuIntent(match.p1, match.p2, cpuLevelById('master'), cpuRng),
+      p2: cpuIntent(match.p2, match.p1, rival, cpuRng),
     });
     frames += 1;
   }

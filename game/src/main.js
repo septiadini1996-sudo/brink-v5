@@ -117,7 +117,7 @@ export function settleMatch() {
     highlightsText: matchHighlights(match),
     badge: computeBadge({ winner }, winnerIsP1, unlockedId),
     rankLetter: rankLetter(match),
-    rankLine: `THE WINNER'S RANK, FROM THE WINNER'S OWN NUMBERS — DAMAGE DEALT ${Math.round(winner.stats.damageDealt)} · BEST COMBO ${winner.stats.bestCombo}`,
+    rankLine: `FROM THE WINNER'S OWN NUMBERS — DAMAGE ${Math.round(winner.stats.damageDealt)} · BEST COMBO ${winner.stats.bestCombo}`,
   };
   app.screen = 'end';
 }

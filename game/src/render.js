@@ -8,14 +8,14 @@
 // the game's own throughout: the select's move table is generated from
 // the real frame data, the end card's trio from the real match stats.
 
-import { FIELD, PALETTE, FONT, BRIDGE, CHIP_DAMAGE, clamp, r1 } from './config.js';
+import { FIELD, PALETTE, FONT, FONT_HEAD, BRIDGE, CHIP_DAMAGE, clamp, r1 } from './config.js';
 import { FIGHTERS } from './fighters.js';
 import { moveTable as fighterMoves, moveByKey, onBlock } from './moves.js';
 import { TRIALS } from './trials.js';
 import { LADDER, ladderPanelRows, nextRivalName } from './ladder.js';
 import { isLocked, LOCKED_RUNG } from './unlocks.js';
 import { PAD_BUTTONS } from './input.js';
-import { drawHUD, healthCorner, roundStar, giantText, text, panel, creamPanel, ribbon, CREAM, INK, NAVY } from './hud.js';
+import { drawHUD, healthCorner, roundStar, giantText, text, textH, panel, creamPanel, ribbon, CREAM, INK, NAVY } from './hud.js';
 import { drawOrigamiFighter, drawOrigamiPortrait, drawHitSpark, paperShades } from './origami.js';
 import {
   hurtBoxRect, hitBoxRect, throwReachRect, frameBarModel, frameBarFor, recentPresses,
@@ -24,7 +24,7 @@ import {
 
 /** The six arenas: one bridge, six lights. Pure backdrop data. */
 export const ARENAS = [
-  { id: 'day', name: 'DAY — OPEN SKY', sky: ['#7d94a8', '#c8bfa8'], far: '#5d7186', deck: '#8a6f4d', post: '#4c3a26' },
+  { id: 'day', name: 'DAY — OPEN SKY', sky: ['#9a855c', '#d6c398'], far: '#7d6c42', deck: '#8a6f4d', post: '#4c3a26', warm: true },
   { id: 'dusk', name: 'DUSK — EMBER LIGHT', sky: ['#8a5a68', '#d9a05f'], far: '#5e4453', deck: '#7d5f42', post: '#42301f' },
   { id: 'night', name: 'NIGHT — LANTERN DARK', sky: ['#131c33', '#2c3a58'], far: '#1c2946', deck: '#5d4a33', post: '#2e2115' },
   { id: 'forge', name: 'FORGE — SMITHY GLOW', sky: ['#4a2620', '#a34a28'], far: '#38201c', deck: '#6e5138', post: '#33241a' },
@@ -41,8 +41,42 @@ function makeFigure(def, x, y, facing, state = 'idle') {
   };
 }
 
+/**
+ * The warm desk the day arena fights on: a tan wall with two
+ * diagonal light beams and a wooden floor — the stage the bracket's
+ * champions fold their paper on. The bridge still stands on it.
+ */
+function drawWarmRoom(ctx, arena) {
+  const wall = ctx.createLinearGradient(0, 0, 0, FIELD.groundY);
+  wall.addColorStop(0, arena.sky[0]);
+  wall.addColorStop(1, arena.sky[1]);
+  ctx.fillStyle = wall;
+  ctx.fillRect(0, 0, FIELD.width, FIELD.groundY);
+  // Diagonal light beams falling across the wall.
+  ctx.fillStyle = 'rgba(255,246,214,0.13)';
+  ctx.beginPath();
+  ctx.moveTo(180, 0); ctx.lineTo(430, 0); ctx.lineTo(240, FIELD.groundY); ctx.lineTo(-60, FIELD.groundY);
+  ctx.closePath(); ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(760, 0); ctx.lineTo(940, 0); ctx.lineTo(820, FIELD.groundY); ctx.lineTo(560, FIELD.groundY);
+  ctx.closePath(); ctx.fill();
+  // The floor: warm boards below the deck line, with a soft seam.
+  const floor = ctx.createLinearGradient(0, FIELD.groundY, 0, FIELD.height);
+  floor.addColorStop(0, '#a5854f');
+  floor.addColorStop(1, '#7c6136');
+  ctx.fillStyle = floor;
+  ctx.fillRect(0, FIELD.groundY, FIELD.width, FIELD.height - FIELD.groundY);
+  ctx.fillStyle = 'rgba(60,42,16,0.35)';
+  ctx.fillRect(0, FIELD.groundY, FIELD.width, 3);
+}
+
 /** The arena behind everything: sky, far shore, water, the deck, posts. */
 export function drawBackdrop(ctx, arena, t) {
+  if (arena.warm) {
+    drawWarmRoom(ctx, arena);
+    drawDeck(ctx, arena);
+    return;
+  }
   const sky = ctx.createLinearGradient(0, 0, 0, FIELD.groundY);
   sky.addColorStop(0, arena.sky[0]);
   sky.addColorStop(1, arena.sky[1]);
@@ -75,6 +109,11 @@ export function drawBackdrop(ctx, arena, t) {
     ctx.lineTo(x + 22, y);
     ctx.stroke();
   }
+  drawDeck(ctx, arena);
+}
+
+/** The bridge deck and its end posts, drawn over any backdrop. */
+function drawDeck(ctx, arena) {
   // The deck itself, with its plank seams.
   ctx.fillStyle = arena.deck;
   ctx.fillRect(BRIDGE.left - 26, FIELD.groundY, BRIDGE.right - BRIDGE.left + 52, 14);
@@ -110,28 +149,40 @@ function drawSpotlight(ctx, focusX) {
 }
 
 /**
- * The centimetre ruler along the bottom of the frame: the bridge span
- * (10.0 m of deck) ruled in centimetres — fine ticks every 10 cm, a
- * numbered label every 100 cm. Distances in this game are real, so the
- * ruler is to scale with the deck it sits under.
+ * The centimetre ruler along the bottom of the frame: a physical
+ * tan strip, chunky ticks and condensed numerals — the bridge span
+ * (10.0 m of deck) ruled in centimetres, fine ticks every 10 cm, a
+ * numbered label every 100 cm. Distances in this game are real, so
+ * the ruler is to scale with the deck it sits under. `hl` optionally
+ * names the strip segment under the action: it is lit and framed,
+ * the way the champions' rulers mark the span the fight stands on.
  */
-export function drawRuler(ctx, y = FIELD.height - 64) {
-  ctx.fillStyle = '#e8dcc0';
-  ctx.fillRect(0, y, FIELD.width, 24);
+export function drawRuler(ctx, y = FIELD.height - 64, hl = null) {
+  ctx.fillStyle = '#e9dcba';
+  ctx.fillRect(0, y, FIELD.width, 30);
   ctx.fillStyle = 'rgba(20,16,29,0.85)';
-  ctx.fillRect(0, y, FIELD.width, 2);
+  ctx.fillRect(0, y, FIELD.width, 2.5);
+  if (hl) {
+    const x0 = Math.max(0, hl.x0);
+    const x1 = Math.min(FIELD.width, hl.x1);
+    ctx.fillStyle = 'rgba(255,248,220,0.95)';
+    ctx.fillRect(x0, y + 2.5, x1 - x0, 27.5);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(x0, y + 1, x1 - x0, 29);
+  }
   ctx.fillStyle = INK;
-  ctx.font = `700 10px ${FONT}`;
+  ctx.font = `900 13px ${FONT_HEAD}`;
   ctx.textAlign = 'center';
   for (let px = BRIDGE.left; px <= BRIDGE.right; px += 10) {
     const cm = px - BRIDGE.left; // 1 px = 1 cm: the deck is 1000 cm wide
     const major = cm % 100 === 0;
     const mid = cm % 50 === 0;
-    ctx.fillRect(px, y + 2, 1.5, major ? 10 : mid ? 7 : 4);
-    if (major) ctx.fillText(String(cm), px, y + 22);
+    ctx.fillRect(px, y + 2.5, major ? 2 : 1.5, major ? 13 : mid ? 8 : 5);
+    if (major) ctx.fillText(String(cm), px, y + 27);
   }
   ctx.textAlign = 'left';
-  text(ctx, 'CM', BRIDGE.right + 12, y + 22, 11, INK, 'left', 800);
+  textH(ctx, 'CM', BRIDGE.right + 12, y + 27, 13, INK, 'left', 900);
 }
 
 /**
@@ -170,7 +221,7 @@ export function drawMeterBar(ctx, match, arena) {
  * OVERDRIVE READY call for a fighter holding a full meter.
  */
 export function drawMoveReadout(ctx, match) {
-  const y = FIELD.height - 96;
+  const y = FIELD.height - 104;
   ctx.fillStyle = 'rgba(13,9,18,0.88)';
   ctx.fillRect(0, y, FIELD.width, 32);
   const side = (f, x, align) => {
@@ -225,41 +276,47 @@ export function drawFight(ctx, app, t) {
     // the read, the blows, the frame — every number from the staged
     // match itself (shots.js builds coverStory out of it).
     drawCoverChips(ctx, app.coverStory.chips);
-    drawRuler(ctx, 594);
+    drawRuler(ctx, 594, { x0: match.p1.body.x - 60, x1: match.p2.body.x + 60 });
     drawCoverPanels(ctx, app.coverStory);
     return;
   }
   drawMoveReadout(ctx, match);
-  drawRuler(ctx);
+  drawRuler(ctx, 648);
   drawMeterBar(ctx, match, app.arena);
 }
 
 /** The cover's chip row: three verdicts on the frozen moment. */
 function drawCoverChips(ctx, chips) {
   const widths = chips.map((c) => {
-    ctx.font = `800 15px ${FONT}`;
+    ctx.font = `900 16px ${FONT_HEAD}`;
     return ctx.measureText(c.label).width + 30;
   });
   const total = widths.reduce((a, b) => a + b, 0) + (chips.length - 1) * 12;
   let x = (FIELD.width - total) / 2;
   chips.forEach((c, i) => {
+    ctx.save();
+    ctx.shadowColor = 'rgba(8,5,12,0.4)';
+    ctx.shadowOffsetX = 2;
+    ctx.shadowOffsetY = 4;
+    ctx.shadowBlur = 0;
     ctx.fillStyle = c.fill;
     ctx.beginPath();
-    ctx.roundRect(x, 344, widths[i], 30, 4);
+    ctx.roundRect(x, 344, widths[i], 30, 2);
     ctx.fill();
-    text(ctx, c.label, x + widths[i] / 2, 365, 15, c.color ?? CREAM, 'center', 800);
+    ctx.restore();
+    textH(ctx, c.label, x + widths[i] / 2, 366, 16, c.color ?? CREAM, 'center', 900);
     x += widths[i] + 12;
   });
 }
 
 /** One explainer panel of the cover strip: label, headline, two lines. */
 function coverPanel(ctx, x, w, dark, label, labelColor, head, lines) {
-  if (dark) panel(ctx, x, 624, w, 88, NAVY);
-  else creamPanel(ctx, x, 624, w, 88);
+  if (dark) panel(ctx, x, 630, w, 84, NAVY);
+  else creamPanel(ctx, x, 630, w, 84);
   const ink = dark ? CREAM : INK;
-  text(ctx, label, x + 16, 648, 13, labelColor, 'left', 800);
-  text(ctx, head, x + 16, 670, 15, ink, 'left', 800);
-  lines.forEach((line, i) => text(ctx, line, x + 16, 690 + i * 16, 12, ink, 'left', 600));
+  text(ctx, label, x + 16, 654, 13, labelColor, 'left', 800);
+  text(ctx, head, x + 16, 676, 15, ink, 'left', 800);
+  lines.forEach((line, i) => text(ctx, line, x + 16, 694 + i * 15, 12, ink, 'left', 600));
 }
 
 /** THE READ / THE BLOWS / THE FRAME, side by side along the bottom. */
@@ -286,13 +343,17 @@ function drawTrainingBackdrop(ctx) {
   ctx.fillRect(56, 120, 300, 330);
   ctx.fillRect(924, 120, 300, 330);
   ctx.fillRect(452, 84, 376, 150);
-  // The floor and its horizon.
+  // The floor and its horizon: boards running back from the wall,
+  // a dashed centre line at the beasts' feet.
   ctx.fillStyle = '#150e2a';
   ctx.fillRect(0, 470, FIELD.width, FIELD.height - 470);
   ctx.fillStyle = 'rgba(245,239,224,0.22)';
   ctx.fillRect(0, 470, FIELD.width, 2);
+  ctx.fillStyle = 'rgba(160,140,255,0.10)';
+  ctx.fillRect(0, 512, FIELD.width, 2);
+  ctx.fillRect(0, 556, FIELD.width, 2);
   ctx.fillStyle = 'rgba(245,239,224,0.16)';
-  for (let x = 24; x < FIELD.width; x += 64) ctx.fillRect(x, 556, 30, 3);
+  for (let x = 24; x < FIELD.width; x += 64) ctx.fillRect(x, 594, 30, 3);
 }
 
 /**
@@ -322,20 +383,20 @@ function drawTrainingBoxes(ctx, match) {
 
 /** The LAST 8 PRESSES column: the player's real inputs, aged in frames. */
 function drawPressesPanel(ctx, app) {
-  panel(ctx, 16, 258, 150, 292, 'rgba(16,12,28,0.92)');
-  text(ctx, 'LAST 8 PRESSES', 28, 284, 11.5, PALETTE.gold, 'left', 800);
+  panel(ctx, 16, 228, 150, 292, 'rgba(16,12,28,0.92)');
+  text(ctx, 'LAST 8 PRESSES', 28, 254, 11.5, PALETTE.gold, 'left', 800);
   const presses = app.training ? recentPresses(app.training) : [];
   presses.forEach((p, i) => {
-    const y = 314 + i * 29;
+    const y = 284 + i * 29;
     // Each press on its own cream chip: label left, age right.
     ctx.fillStyle = CREAM;
     ctx.beginPath();
-    ctx.roundRect(24, y - 14, 134, 23, 3);
+    ctx.roundRect(24, y - 14, 134, 23, 1);
     ctx.fill();
     text(ctx, p.label, 31, y + 2, 12.5, INK, 'left', 800);
     text(ctx, `${p.framesAgo}F`, 151, y + 2, 11.5, INK, 'right', 700);
   });
-  if (presses.length === 0) text(ctx, 'NO PRESSES YET', 28, 314, 12, PALETTE.muted, 'left', 600);
+  if (presses.length === 0) text(ctx, 'NO PRESSES YET', 28, 284, 12, PALETTE.muted, 'left', 600);
 }
 
 /** The frame-data subject: P1's live strike, else the last one thrown. */
@@ -349,30 +410,30 @@ function trainingSubject(app) {
 
 /** The FRAME DATA panel: the subject move's own numbers, read live. */
 function drawFrameDataPanel(ctx, app) {
-  panel(ctx, 182, 258, 610, 92, 'rgba(16,12,28,0.92)');
+  panel(ctx, 182, 228, 610, 92, 'rgba(16,12,28,0.92)');
   const model = trainingSubject(app);
   if (!model) {
-    text(ctx, 'FRAME DATA: NO MOVE YET — THROW ONE', 202, 300, 16, PALETTE.gold, 'left', 800);
+    text(ctx, 'FRAME DATA: NO MOVE YET — THROW ONE', 202, 270, 16, PALETTE.gold, 'left', 800);
     return;
   }
   const m = model.move;
   const ob = onBlock(m);
-  text(ctx, `FRAME DATA: ${m.name.toUpperCase()}, REACH ${m.reachCm} CM`, 202, 288, 16.5, PALETTE.gold, 'left', 800);
-  text(ctx, `STARTUP ${m.startup} ACTIVE ${m.active} RECOVERY ${m.recovery}`, 202, 318, 20, CREAM, 'left', 800);
-  text(ctx, `${ob.frames} ON BLOCK, ${ob.status === 'SAFE' ? 'SAFE' : 'PUNISHABLE'}`, 202, 343, 15,
+  text(ctx, `FRAME DATA: ${m.name.toUpperCase()}, REACH ${m.reachCm} CM`, 202, 258, 16.5, PALETTE.gold, 'left', 800);
+  text(ctx, `STARTUP ${m.startup} ACTIVE ${m.active} RECOVERY ${m.recovery}`, 202, 288, 20, CREAM, 'left', 800);
+  text(ctx, `${ob.frames} ON BLOCK, ${ob.status === 'SAFE' ? 'SAFE' : 'PUNISHABLE'}`, 202, 313, 15,
     ob.status === 'SAFE' ? '#57a773' : '#e5534b', 'left', 800);
 }
 
 /** The FRAME BAR panel: phase ticks with a playhead on the live frame. */
 function drawFrameBarPanel(ctx, app) {
-  panel(ctx, 808, 258, 456, 92, 'rgba(16,12,28,0.92)');
-  text(ctx, 'FRAME BAR', 828, 284, 13, PALETTE.gold, 'left', 800);
+  panel(ctx, 808, 228, 456, 92, 'rgba(16,12,28,0.92)');
+  text(ctx, 'FRAME BAR', 828, 254, 13, PALETTE.gold, 'left', 800);
   const model = trainingSubject(app);
   if (!model) {
-    text(ctx, '—', 1244, 284, 12, PALETTE.muted, 'right', 700);
+    text(ctx, '—', 1244, 254, 12, PALETTE.muted, 'right', 700);
     return;
   }
-  text(ctx, model.move.name.toUpperCase(), 1244, 284, 12, PALETTE.muted, 'right', 700);
+  text(ctx, model.move.name.toUpperCase(), 1244, 254, 12, PALETTE.muted, 'right', 700);
   const x0 = 828;
   const w = 416;
   const tickW = w / model.total;
@@ -380,15 +441,15 @@ function drawFrameBarPanel(ctx, app) {
   for (const seg of model.segments) {
     ctx.fillStyle = seg.color;
     for (let i = 0; i < seg.frames; i += 1) {
-      ctx.fillRect(cx + i * tickW + 0.75, 296, Math.max(1.5, tickW - 1.5), 22);
+      ctx.fillRect(cx + i * tickW + 0.75, 266, Math.max(1.5, tickW - 1.5), 22);
     }
-    text(ctx, seg.label, cx + 1, 342, 10, PALETTE.muted, 'left', 700);
+    text(ctx, seg.label, cx + 1, 312, 10, PALETTE.muted, 'left', 700);
     cx += seg.frames * tickW;
   }
   // The playhead: a white needle on the frame the move is living.
   const px = x0 + model.elapsed * tickW;
   ctx.fillStyle = '#ffffff';
-  ctx.fillRect(px - 1.5, 291, 3, 32);
+  ctx.fillRect(px - 1.5, 261, 3, 32);
 }
 
 /**
@@ -398,7 +459,7 @@ function drawFrameBarPanel(ctx, app) {
  */
 function drawFoldBar(ctx, match) {
   ctx.fillStyle = '#0d0912';
-  ctx.fillRect(0, 656, FIELD.width, 64);
+  ctx.fillRect(0, 652, FIELD.width, 68);
   const legend = [['#3fae6a', 'HURT BOX'], ['#e5534b', 'HIT BOX'], ['#9b7ede', 'THROW REACH']];
   ctx.font = `800 12px ${FONT}`;
   const itemW = legend.map(([, label]) => 18 + ctx.measureText(label).width);
@@ -406,30 +467,30 @@ function drawFoldBar(ctx, match) {
   let lx = (FIELD.width - totalW) / 2;
   legend.forEach(([color, label], i) => {
     ctx.fillStyle = color;
-    ctx.fillRect(lx, 666, 12, 12);
-    text(ctx, label, lx + 18, 677, 12, CREAM, 'left', 800);
+    ctx.fillRect(lx, 662, 12, 12);
+    text(ctx, label, lx + 18, 673, 12, CREAM, 'left', 800);
     lx += itemW[i] + 30;
   });
   const foldSide = (f, x0, alignRight) => {
     const pct = foldPct(f);
     const segs = Math.floor(pct / 20);
-    text(ctx, 'FOLD', alignRight ? x0 : x0, 706, 15, PALETTE.gold, alignRight ? 'right' : 'left', 900);
-    const startX = alignRight ? x0 - 5 * 46 - 52 : x0 + 52;
+    textH(ctx, 'FOLD', alignRight ? x0 : x0, 708, 17, PALETTE.gold, alignRight ? 'right' : 'left', 900);
+    const startX = alignRight ? x0 - 5 * 52 - 58 : x0 + 58;
     for (let i = 0; i < 5; i += 1) {
       const idx = alignRight ? 4 - i : i;
       ctx.save();
-      ctx.translate(startX + idx * 46, 694);
-      ctx.transform(1, 0, -0.25, 1, 0, 0);
+      ctx.translate(startX + idx * 52, 692);
+      ctx.transform(1, 0, -0.28, 1, 0, 0);
       ctx.fillStyle = i < segs ? '#f2c94c' : 'rgba(245,239,224,0.16)';
-      ctx.fillRect(0, 0, 38, 12);
+      ctx.fillRect(0, 0, 44, 15);
       ctx.restore();
     }
   };
   foldSide(match.p1, 20, false);
   foldSide(match.p2, FIELD.width - 20, true);
   const p1 = match.p1;
-  text(ctx, foldReady(p1) ? 'FULL FOLD READY' : `FOLD ${creasesFolded(p1)} OF ${p1.def.fold.creases} CREASES · ${foldPct(p1)}%`,
-    640, 706, 14, PALETTE.gold, 'center', 800);
+  textH(ctx, foldReady(p1) ? 'FULL FOLD READY' : `FOLD ${creasesFolded(p1)} OF ${p1.def.fold.creases} CREASES · ${foldPct(p1)}%`,
+    640, 708, 16, PALETTE.gold, 'center', 900);
 }
 
 /**
@@ -444,7 +505,7 @@ export function drawTrainingRoom(ctx, app, t) {
   drawTrainingBackdrop(ctx);
   drawSpotlight(ctx, (match.p1.body.x + match.p2.body.x) / 2);
   const order = match.p1.body.x <= match.p2.body.x ? [match.p1, match.p2] : [match.p2, match.p1];
-  for (const f of order) drawOrigamiFighter(ctx, f, t, 1.05);
+  for (const f of order) drawOrigamiFighter(ctx, f, t, 1.35);
   for (const s of match.sparks ?? []) drawHitSpark(ctx, s.x, s.y, s.forceN);
   drawTrainingBoxes(ctx, match);
   healthCorner(ctx, 24, 34, 480, match.p1, 'PLAYER 1', false);
@@ -467,7 +528,7 @@ export function drawTrainingRoom(ctx, app, t) {
   }
   const modeLabel = DUMMY_MODES.find((m) => m.id === (app.training?.dummyMode ?? 'block'))?.label ?? 'BLOCK';
   text(ctx, `DUMMY MODE: ${modeLabel} — TAB TO CYCLE`, 24, 170, 11.5, PALETTE.muted, 'left', 700);
-  giantText(ctx, 'TRAINING ROOM, HIT BOXES ON', 640, 234, 52, CREAM);
+  giantText(ctx, 'TRAINING ROOM, HIT BOXES ON', 640, 202, 52, CREAM, '#54749f');
   drawPressesPanel(ctx, app);
   drawFrameDataPanel(ctx, app);
   drawFrameBarPanel(ctx, app);
@@ -475,13 +536,13 @@ export function drawTrainingRoom(ctx, app, t) {
   if (match.phase === 'intro') {
     giantText(ctx, match.phaseT > 45 ? 'ROUND 1' : 'FIGHT!', 640, 440, 72, CREAM);
   } else if (match.guardFlash) {
-    giantText(ctx, 'GUARD BREAK!', 640, 428, 76, '#ffb35c');
+    giantText(ctx, 'GUARD BREAK!', 640, 416, 76, '#ffb35c');
   } else if (match.blockFlash) {
-    giantText(ctx, 'BLOCKED!', 640, 428, 80, '#8b93ff');
+    giantText(ctx, 'BLOCKED!', 640, 408, 74, CREAM, '#46639c');
     const chip = dummy.def.rule && dummy.def.rule.id === 'bedrock' ? 0 : CHIP_DAMAGE;
-    text(ctx, `${match.blockFlash.forceN} N ABSORBED · CHIP +${chip}% — NO LAUNCH`, 640, 466, 22, CREAM, 'center', 800);
+    text(ctx, `${match.blockFlash.forceN} N ABSORBED · CHIP +${chip}% — NO LAUNCH`, 640, 446, 22, CREAM, 'center', 800);
   } else if (match.superFlash) {
-    giantText(ctx, 'OVERDRIVE!', 640, 428, 76, '#ffdf6b');
+    giantText(ctx, 'OVERDRIVE!', 640, 416, 76, '#ffdf6b');
   }
   // Flying numbers, as the HUD draws them.
   for (const fl of match.floaters) {
@@ -490,31 +551,50 @@ export function drawTrainingRoom(ctx, app, t) {
   }
   ctx.globalAlpha = 1;
   if (app.touch) drawPad(ctx, app);
-  drawRuler(ctx, 632);
+  drawRuler(ctx, 620, { x0: match.p1.body.x - 40, x1: match.p2.body.x + 40 });
   drawFoldBar(ctx, match);
 }
 
-/** One clickable paper button; the caller keeps the returned rect. */
+/**
+ * One clickable paper button; the caller keeps the returned rect.
+ * A paper card: cream for the plain buttons, gold for the primary,
+ * with the folded corner — a small red triangle where the sheet
+ * turns over — that the champions' buttons wear.
+ */
 export function button(ctx, x, y, w, h, label, primary = false) {
-  ctx.fillStyle = primary ? PALETTE.gold : NAVY;
-  ctx.strokeStyle = primary ? '#8a6d1f' : CREAM;
-  ctx.lineWidth = 2;
+  ctx.save();
+  ctx.shadowColor = 'rgba(8,5,12,0.42)';
+  ctx.shadowOffsetX = 3;
+  ctx.shadowOffsetY = 5;
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = primary ? PALETTE.gold : CREAM;
   ctx.beginPath();
-  ctx.roundRect(x, y, w, h, 8);
+  ctx.roundRect(x, y, w, h, 3);
   ctx.fill();
-  ctx.stroke();
-  text(ctx, label, x + w / 2, y + h / 2 + 6, 16, primary ? INK : CREAM, 'center', 800);
+  ctx.restore();
+  // The folded corner: the sheet's red underside, turned over.
+  ctx.fillStyle = '#c23b31';
+  ctx.beginPath();
+  ctx.moveTo(x + 2, y + h - 2);
+  ctx.lineTo(x + 2, y + h - 14);
+  ctx.lineTo(x + 14, y + h - 2);
+  ctx.closePath();
+  ctx.fill();
+  textH(ctx, label, x + w / 2, y + h / 2 + 7, 17, INK, 'center', 900);
   return { x, y, w, h, label };
 }
 
-/** A labelled stat bar for the select panels: name, value, paper fill. */
-function statBar(ctx, x, y, w, label, valueText, frac, color) {
-  text(ctx, label, x, y + 11, 11.5, 'rgba(245,239,224,0.75)', 'left', 800);
-  text(ctx, valueText, x + w, y + 11, 11.5, CREAM, 'right', 800);
-  ctx.fillStyle = 'rgba(245,239,224,0.15)';
-  ctx.fillRect(x, y + 16, w, 9);
+/** A labelled stat bar on the cream card: ink label, coloured fill, dark remainder. */
+function statBarInk(ctx, x, y, w, label, valueText, frac, color) {
+  text(ctx, label, x, y + 10, 11.5, INK, 'left', 800);
+  text(ctx, valueText, x + w, y + 10, 11.5, INK, 'right', 800);
+  // The bar stops short of the value, so the number always sits on
+  // the cream — never ink on the bar's dark remainder.
+  const barW = w - 62 - 58;
+  ctx.fillStyle = 'rgba(20,16,29,0.78)';
+  ctx.fillRect(x + 62, y + 1, barW, 10);
   ctx.fillStyle = color;
-  ctx.fillRect(x, y + 16, w * clamp(frac, 0, 1), 9);
+  ctx.fillRect(x + 62, y + 1, barW * clamp(frac, 0, 1), 10);
 }
 
 /** The menu: title, the mechanism strip, mode tiles, the roster row. */
@@ -577,39 +657,62 @@ export function drawMenu(ctx, app, t) {
   return { buttons };
 }
 
-/** One select panel: the big beast, its numbers, its rule, its fold note. */
+/**
+ * One select panel: a saturated paper panel — deep red for P1, royal
+ * blue for P2 — the beast folded large on it, its name in poster
+ * type, its fold note in gold, and its numbers on a cream card with
+ * segmented bars, the way the champions print theirs.
+ */
 function selectPanel(ctx, x, def, tag, tint, locked, facing = 1) {
-  panel(ctx, x, 84, 388, 380, 'rgba(20,16,29,0.94)', tint);
-  ctx.fillStyle = tint;
-  ctx.fillRect(x, 84, 388, 36);
-  text(ctx, tag, x + 194, 109, 17, '#ffffff', 'center', 900);
-  // The READY tag, slanted gold at the panel's top corner.
   ctx.save();
-  ctx.translate(x + 344, 140);
-  ctx.rotate(-0.13);
-  text(ctx, 'READY', 0, 0, 15, PALETTE.gold, 'center', 900);
+  ctx.shadowColor = 'rgba(8,5,12,0.42)';
+  ctx.shadowOffsetX = 3;
+  ctx.shadowOffsetY = 5;
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = tint;
+  ctx.beginPath();
+  ctx.roundRect(x, 84, 388, 380, 3);
+  ctx.fill();
   ctx.restore();
+  // The cream ribbon tag at the panel's top.
+  ctx.font = `800 13px ${FONT}`;
+  const tagW = ctx.measureText(tag).width + 30;
+  ctx.fillStyle = CREAM;
+  ctx.fillRect(x + 194 - tagW / 2, 96, tagW, 24);
+  text(ctx, tag, x + 194, 113, 13, INK, 'center', 800);
   if (locked) {
     const ghost = { ...def, color: '#241f31', dark: '#171221', accent: '#3d3654' };
-    const fig = makeFigure(ghost, x + 194, 300, facing);
-    drawOrigamiFighter(ctx, fig, 0, 0.62);
-    text(ctx, 'LOCKED', x + 194, 344, 22, '#8a83a0', 'center', 900);
-    text(ctx, `BEAT LADDER RUNG ${LOCKED_RUNG[def.id]} TO UNFOLD`, x + 194, 370, 12.5, PALETTE.muted, 'center', 700);
+    const fig = makeFigure(ghost, x + 194, 308, facing);
+    drawOrigamiFighter(ctx, fig, 0, 0.8);
+    textH(ctx, 'LOCKED', x + 194, 344, 24, '#8a83a0', 'center', 900);
+    text(ctx, `BEAT LADDER RUNG ${LOCKED_RUNG[def.id]} TO UNFOLD`, x + 194, 370, 12.5, 'rgba(245,239,224,0.65)', 'center', 700);
     return;
   }
-  const fig = makeFigure(def, x + 194, 300, facing);
-  drawOrigamiFighter(ctx, fig, 0, 0.6);
-  text(ctx, def.name, x + 194, 328, 24, CREAM, 'center', 900);
-  text(ctx, def.title.toUpperCase(), x + 194, 346, 11.5, def.accent, 'center', 800);
+  const fig = makeFigure(def, x + 194, 308, facing);
+  drawOrigamiFighter(ctx, fig, 0, 0.8);
+  // The READY tag, slanted gold on a dark chip at the panel's top
+  // corner — drawn over the figure, so a tall beast's horns never
+  // swallow it, and the chip keeps gold off gold.
+  ctx.save();
+  ctx.translate(x + 338, 146);
+  ctx.rotate(-0.13);
+  ctx.fillStyle = 'rgba(16,12,28,0.88)';
+  ctx.fillRect(-54, -14, 108, 27);
+  textH(ctx, 'READY', 0, 0, 17, PALETTE.gold, 'center', 900);
+  ctx.restore();
+  textH(ctx, def.name, x + 194, 330, 30, CREAM, 'center', 900);
+  text(ctx, def.title.toUpperCase(), x + 194, 348, 11.5, PALETTE.gold, 'center', 800);
   // The fold note: how this beast is made, in its own numbers.
   const fd = def.fold;
   text(ctx, `FOLD NOTE — ${fd.creases} CREASES · ${fd.mountain} MOUNTAIN · ${fd.valley} VALLEY · ${fd.steps} STEPS · ${fd.difficulty}`,
-    x + 194, 364, 10.5, PALETTE.gold, 'center', 700);
-  statBar(ctx, x + 22, 372, 344, 'REACH', `${def.reachCm} CM`, def.reachCm / 150, def.color);
-  statBar(ctx, x + 22, 394, 344, 'SPEED', `${def.walkSpeed} PX/S`, def.walkSpeed / 500, def.color);
-  statBar(ctx, x + 22, 416, 344, 'MASS', `${def.massKg} KG`, def.massKg / 120, def.color);
-  ruleLines(ctx, def, 344).forEach((line, i) => {
-    text(ctx, line, x + 22, 452 + i * 12.5, 11, PALETTE.muted, 'left', 600);
+    x + 194, 364, 10.5, 'rgba(245,239,224,0.85)', 'center', 700);
+  // The cream stat card: three segmented bars, ink on paper.
+  creamPanel(ctx, x + 16, 374, 356, 62);
+  statBarInk(ctx, x + 30, 384, 328, 'REACH', `${def.reachCm} CM`, def.reachCm / 150, '#c2501e');
+  statBarInk(ctx, x + 30, 402, 328, 'SPEED', `${def.walkSpeed} PX/S`, def.walkSpeed / 500, '#2f7d4f');
+  statBarInk(ctx, x + 30, 420, 328, 'MASS', `${def.massKg} KG`, def.massKg / 120, '#2f5fb3');
+  ruleLines(ctx, def, 356).forEach((line, i) => {
+    text(ctx, line, x + 194, 450 + i * 11, 10, 'rgba(245,239,224,0.75)', 'center', 600);
   });
 }
 
@@ -626,36 +729,43 @@ function ruleLines(ctx, def, w) {
   return lines.slice(0, 2);
 }
 
-/** One move table: the real 13 moves of a fighter, full frame data. */
+/**
+ * One move table on its cream card: the real 13 moves of a fighter,
+ * full frame data — ink on paper, banded rows, the block verdicts
+ * as coloured chips, the way the champions print their frame data.
+ */
 function moveTable(ctx, x, y, w, def, tag) {
-  text(ctx, `${tag} · ${def.name} — MOVE LIST (${fighterMoves(def).length})`, x, y, 13, PALETTE.gold, 'left', 800);
   const rows = fighterMoves(def);
+  const cardH = 34 + rows.length * 11 + 10;
+  creamPanel(ctx, x - 12, y - 16, w + 24, cardH);
+  text(ctx, `${tag} · ${def.name} — MOVE LIST (${rows.length})`, x, y, 13, INK, 'left', 900);
   const colName = x;
   const colS = x + w - 336;
   const colA = x + w - 268;
   const colR = x + w - 200;
   const colBlock = x + w - 128;
-  text(ctx, 'MOVE', colName, y + 17, 10, PALETTE.muted, 'left', 800);
-  text(ctx, 'STARTUP', colS, y + 17, 10, PALETTE.muted, 'left', 800);
-  text(ctx, 'ACTIVE', colA, y + 17, 10, PALETTE.muted, 'left', 800);
-  text(ctx, 'RECOVERY', colR, y + 17, 10, PALETTE.muted, 'left', 800);
-  text(ctx, 'ON BLOCK', colBlock, y + 17, 10, PALETTE.muted, 'left', 800);
-  text(ctx, 'REACH', x + w - 4, y + 17, 10, PALETTE.muted, 'right', 800);
+  const sub = 'rgba(20,16,29,0.55)';
+  text(ctx, 'MOVE', colName, y + 17, 10, sub, 'left', 800);
+  text(ctx, 'STARTUP', colS, y + 17, 10, sub, 'left', 800);
+  text(ctx, 'ACTIVE', colA, y + 17, 10, sub, 'left', 800);
+  text(ctx, 'RECOVERY', colR, y + 17, 10, sub, 'left', 800);
+  text(ctx, 'ON BLOCK', colBlock, y + 17, 10, sub, 'left', 800);
+  text(ctx, 'REACH', x + w - 4, y + 17, 10, sub, 'right', 800);
   rows.forEach((m, i) => {
-    const ry = y + 31 + i * 11.4;
-    if (i % 2 === 0) { ctx.fillStyle = 'rgba(245,239,224,0.05)'; ctx.fillRect(x - 4, ry - 9, w + 8, 11.4); }
-    text(ctx, m.name, colName, ry, 11, m.super ? '#ffdf6b' : CREAM, 'left', m.super ? 800 : 600);
-    text(ctx, `${m.startup}`, colS, ry, 11, PALETTE.muted, 'left', 600);
-    text(ctx, `${m.active}`, colA, ry, 11, PALETTE.muted, 'left', 600);
-    text(ctx, `${m.recovery}`, colR, ry, 11, PALETTE.muted, 'left', 600);
+    const ry = y + 31 + i * 11;
+    if (i % 2 === 0) { ctx.fillStyle = 'rgba(20,16,29,0.055)'; ctx.fillRect(x - 6, ry - 8.5, w + 12, 11); }
+    text(ctx, m.name, colName, ry, 11, m.super ? '#8a6d1f' : INK, 'left', m.super ? 800 : 600);
+    text(ctx, `${m.startup}`, colS, ry, 11, INK, 'left', 600);
+    text(ctx, `${m.active}`, colA, ry, 11, INK, 'left', 600);
+    text(ctx, `${m.recovery}`, colR, ry, 11, INK, 'left', 600);
     const ob = onBlock(m);
     const safe = ob.status === 'SAFE';
-    ctx.fillStyle = safe ? 'rgba(87,167,115,0.85)' : 'rgba(229,83,75,0.85)';
-    ctx.beginPath(); ctx.roundRect(colBlock, ry - 9, 76, 11.4, 4); ctx.fill();
+    ctx.fillStyle = safe ? 'rgba(47,125,79,0.9)' : 'rgba(195,59,49,0.9)';
+    ctx.beginPath(); ctx.roundRect(colBlock, ry - 8.5, 76, 11, 2); ctx.fill();
     text(ctx, `${ob.status} ${ob.frames > 0 ? `+${ob.frames}` : ob.frames}`, colBlock + 38, ry, 9.5, '#ffffff', 'center', 800);
-    text(ctx, `${m.reachCm}`, x + w - 4, ry, 11, PALETTE.muted, 'right', 600);
+    text(ctx, `${m.reachCm}`, x + w - 4, ry, 11, INK, 'right', 600);
   });
-  return y + 31 + rows.length * 11.4;
+  return y + 31 + rows.length * 11;
 }
 
 /** The select screen: two paper panels, the grid, tables, the strip. */
@@ -666,13 +776,15 @@ export function drawSelect(ctx, app, t) {
   shade.addColorStop(1, 'rgba(13,9,18,0.88)');
   ctx.fillStyle = shade;
   ctx.fillRect(0, 0, FIELD.width, FIELD.height);
-  text(ctx, 'CHOOSE YOUR FIGHTERS', 640, 46, 38, CREAM, 'center', 900);
-  text(ctx, 'P1 PICKS WITH A/D · P2 WITH ←/→ · LOCKED BEASTS REFUSE EVERY KEY UNTIL THEIR RUNG FALLS', 640, 68, 13, PALETTE.muted, 'center', 700);
+  textH(ctx, 'CHOOSE YOUR FIGHTERS', 640, 48, 42, CREAM, 'center', 900);
+  text(ctx, 'P1 PICKS WITH A/D · P2 WITH ←/→ · LOCKED BEASTS REFUSE EVERY KEY UNTIL THEIR RUNG FALLS', 640, 70, 13, PALETTE.muted, 'center', 700);
   const p1def = FIGHTERS[app.sel.p1];
   const p2def = FIGHTERS[app.sel.p2];
-  selectPanel(ctx, 16, p1def, 'PLAYER 1', '#c23b31', isLocked(app.unlocks, p1def.id));
-  selectPanel(ctx, 876, p2def, app.mode === 'training' ? 'TRAINING DUMMY' : 'PLAYER 2', '#2f5fb3', isLocked(app.unlocks, p2def.id), -1);
-  // The grid of twelve between the panels, two of them locked shadows.
+  selectPanel(ctx, 16, p1def, 'PLAYER 1', '#9c2b23', isLocked(app.unlocks, p1def.id));
+  selectPanel(ctx, 876, p2def, app.mode === 'training' ? 'TRAINING DUMMY' : 'PLAYER 2', '#2b3f9e', isLocked(app.unlocks, p2def.id), -1);
+  // The grid of twelve between the panels: each tile the fighter's
+  // own paper colour with the beast folded on it and a dark name
+  // bar — two of them locked shadows.
   FIGHTERS.forEach((def, i) => {
     const col = i % 3;
     const row = Math.floor(i / 3);
@@ -680,25 +792,41 @@ export function drawSelect(ctx, app, t) {
     const y = 84 + row * 86;
     const locked = isLocked(app.unlocks, def.id);
     const picked = i === app.sel.p1 || i === app.sel.p2;
-    panel(ctx, x, y, 136, 78, locked ? 'rgba(16,12,24,0.95)' : 'rgba(20,16,29,0.92)', picked ? PALETTE.gold : def.color);
+    ctx.save();
+    ctx.shadowColor = 'rgba(8,5,12,0.42)';
+    ctx.shadowOffsetX = 2;
+    ctx.shadowOffsetY = 4;
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = locked ? '#171221' : def.color;
+    ctx.beginPath(); ctx.roundRect(x, y, 136, 78, 3); ctx.fill();
+    ctx.restore();
+    if (picked) {
+      ctx.strokeStyle = PALETTE.gold;
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.roundRect(x, y, 136, 78, 3); ctx.stroke();
+    }
     if (locked) {
       const ghost = { ...def, color: '#241f31', dark: '#171221', accent: '#3d3654' };
-      drawOrigamiPortrait(ctx, ghost, x + 68, y + 30, 0.34);
-      text(ctx, 'LOCKED', x + 68, y + 68, 11, '#8a83a0', 'center', 900);
+      drawOrigamiPortrait(ctx, ghost, x + 68, y + 28, 0.42);
+      ctx.fillStyle = 'rgba(13,9,18,0.92)';
+      ctx.fillRect(x, y + 58, 136, 20);
+      text(ctx, 'LOCKED', x + 68, y + 72, 11, '#8a83a0', 'center', 900);
     } else {
-      drawOrigamiPortrait(ctx, def, x + 68, y + 30, 0.34);
-      text(ctx, def.name, x + 68, y + 68, 12.5, CREAM, 'center', 800);
+      drawOrigamiPortrait(ctx, def, x + 68, y + 28, 0.42);
+      ctx.fillStyle = 'rgba(13,9,18,0.88)';
+      ctx.fillRect(x, y + 58, 136, 20);
+      text(ctx, def.name, x + 68, y + 72, 12.5, CREAM, 'center', 800);
     }
-    if (i === app.sel.p1) text(ctx, 'P1', x + 12, y + 18, 11, '#ff8a7a', 'left', 900);
-    if (i === app.sel.p2) text(ctx, 'P2', x + 124, y + 18, 11, '#8ab4ff', 'right', 900);
+    if (i === app.sel.p1) text(ctx, 'P1', x + 12, y + 18, 11, '#ffd9d2', 'left', 900);
+    if (i === app.sel.p2) text(ctx, 'P2', x + 124, y + 18, 11, '#d2e2ff', 'right', 900);
   });
   // Stage chips under the grid.
-  text(ctx, 'STAGE — TAB CYCLES', 640, 452, 11, PALETTE.muted, 'center', 800);
+  text(ctx, 'STAGE — TAB CYCLES', 640, 446, 11, PALETTE.muted, 'center', 800);
   ARENAS.forEach((a, i) => {
     const x = 424 + i * 74;
     ctx.fillStyle = i === app.arenaIdx ? PALETTE.gold : 'rgba(245,239,224,0.14)';
-    ctx.beginPath(); ctx.roundRect(x, 460, 66, 18, 6); ctx.fill();
-    text(ctx, a.id.toUpperCase(), x + 33, 473, 10.5, i === app.arenaIdx ? INK : CREAM, 'center', 800);
+    ctx.beginPath(); ctx.roundRect(x, 452, 66, 18, 3); ctx.fill();
+    text(ctx, a.id.toUpperCase(), x + 33, 465, 10.5, i === app.arenaIdx ? INK : CREAM, 'center', 800);
   });
   // The move tables for both picks, side by side.
   moveTable(ctx, 16, 492, 612, p1def, 'P1');
@@ -712,11 +840,10 @@ export function drawSelect(ctx, app, t) {
   const matchLine = reachLead === 0
     ? `MATCH-UP: EVEN REACH AT ${p1def.reachCm} CM · ${punishable} OF ${shorter.name}'S ${fighterMoves(shorter).length} MOVES ARE PUNISHABLE ON BLOCK`
     : `MATCH-UP: ${leader.name} OUT-REACHES ${shorter.name} BY ${Math.abs(reachLead)} CM · ${punishable} OF ${shorter.name}'S ${fighterMoves(shorter).length} MOVES ARE PUNISHABLE ON BLOCK`;
-  text(ctx, matchLine, 640, 680, 13, '#e5534b', 'center', 800);
-  // The gold count strip along the bottom.
-  ctx.fillStyle = PALETTE.gold;
-  ctx.fillRect(0, 696, FIELD.width, 24);
-  text(ctx, '12 FIGHTERS · 6 STAGES · 156 MOVES · 48 COMBO TRIALS', 640, 713, 13.5, INK, 'center', 900);
+  text(ctx, matchLine, 640, 682, 13, '#e5534b', 'center', 800);
+  // The count strip along the bottom: poster type on the dark, the
+  // way the champions close their select frame.
+  textH(ctx, '12 FIGHTERS · 6 STAGES · 156 MOVES · 48 COMBO TRIALS', 640, 716, 31, CREAM, 'center', 900);
   void t;
   return { buttons: [{ x: 0, y: 0, w: 0, h: 0, action: 'none' }] };
 }
@@ -763,7 +890,21 @@ export function drawEnd(ctx, app, t) {
   drawOrigamiFighter(ctx, wFig, t, 1.5);
   const winnerRounds = end.rounds.filter((r) => r.winner === winner.def.name).length;
   const loserRounds = end.rounds.filter((r) => r.winner === loser.def.name).length;
-  text(ctx, `${winner.def.name} WINS!`, 40, 108, 56, PALETTE.gold, 'left', 900);
+  // The verdict headline: cream letters in a thick gold outline on a
+  // hard brown shadow — the champions' closing poster line.
+  ctx.save();
+  ctx.font = `900 64px ${FONT_HEAD}`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = 'rgba(96,58,8,0.55)';
+  ctx.fillText(`${winner.def.name} WINS!`, 45, 113);
+  ctx.lineWidth = 13;
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#c8912a';
+  ctx.strokeText(`${winner.def.name} WINS!`, 40, 108);
+  ctx.fillStyle = CREAM;
+  ctx.fillText(`${winner.def.name} WINS!`, 40, 108);
+  ctx.restore();
   // The verdict strip under the headline: dark bar, cream words.
   ctx.font = `800 17px ${FONT}`;
   const stripW = Math.max(560, ctx.measureText(`${end.winnerTag} TAKES THE MATCH, ${winnerRounds} ROUNDS TO ${loserRounds}`).width + 40);
@@ -789,13 +930,28 @@ export function drawEnd(ctx, app, t) {
   creamPanel(ctx, rx, 40, 580, 118);
   text(ctx, 'THE ROUNDS', rx + 20, 68, 15, INK, 'left', 900);
   end.rounds.forEach((r, i) => {
-    text(ctx, `ROUND ${r.round} — ${r.winner} · ${r.cause} · ${r.secondsLeft} S LEFT`, rx + 20, 96 + i * 24, 14.5, INK, 'left', 600);
+    const y = 96 + i * 24;
+    const head = `ROUND ${r.round} — `;
+    text(ctx, head, rx + 20, y, 14.5, INK, 'left', 600);
+    ctx.font = `600 14.5px ${FONT}`;
+    const hw = ctx.measureText(head).width;
+    const wdef = FIGHTERS.find((f) => f.name === r.winner);
+    text(ctx, r.winner, rx + 20 + hw, y, 14.5, wdef ? wdef.color : INK, 'left', 900);
+    ctx.font = `900 14.5px ${FONT}`;
+    const nw = ctx.measureText(r.winner).width;
+    text(ctx, ` · ${r.cause} · ${r.secondsLeft} S LEFT`, rx + 20 + hw + nw, y, 14.5, INK, 'left', 600);
   });
   const launchM = winner.stats.longestLaunchM;
   if (launchM >= 5) {
-    ctx.fillStyle = '#c23b31';
-    ctx.beginPath(); ctx.roundRect(rx + 356, 52, 204, 24, 6); ctx.fill();
-    text(ctx, `NEW RECORD — ${r1(launchM)} M LAUNCH`, rx + 458, 69, 12, '#ffffff', 'center', 900);
+    // The record stamp: a red outline stamp, tilted on the card's corner.
+    ctx.save();
+    ctx.translate(rx + 468, 62);
+    ctx.rotate(-0.07);
+    ctx.strokeStyle = '#c23b31';
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(-104, -14, 208, 28);
+    textH(ctx, `NEW RECORD — ${r1(launchM)} M LAUNCH`, 0, 6, 13.5, '#c23b31', 'center', 900);
+    ctx.restore();
   }
   // The numbers table: winner's column left, loser's right, every row
   // a real stat both fighters carry.
